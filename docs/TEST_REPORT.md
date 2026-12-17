@@ -52,3 +52,4 @@ M1起：功能/存檔/掛載/手機直橫向/Web部署版/效能FPS記憶體載�
 
 ## M8（2026-12-17）
 tests/test_m8.gd 37 PASS / 0 FAIL（七掛載、機器人/機甲/Boss mesh 細節量與發光節點、換色高亮保留、裝備細節同步、3D 舞台 6 單位列陣/攻擊治療演出/擊破倒地、特效工廠建立與自動釋放、主場景全息環微塵吊架燈、字型 has_char）。M1-M7 回歸全 fail=0，主場景 headless exit 0。截圖 docs/m8_screenshot.png、m8_battle_screenshot.png、m8_mech_screenshot.png（xvfb opengl3 實渲染目視確認：機庫全息環與分層裝甲、戰鬥舞台雙方列陣、機甲戰鬥格線場景與傷害數字；首版核心環方向錯誤與面板遮舞台已修正重截）。字型四步：掃描 889 字元重建子集、SAVE_ERR=0、.tres 582,173→630,641 bytes、has_char MISSING=[]，部署版 index.pck 複查見部署紀錄。
+M8 部署驗證：遠端 commit 0cdfcad，Actions 部署後網站 HTTP 200，index.pck 702,840→780,032 bytes；下載部署版 index.pck 以 --main-pack 載入字型，887 字元 has_char MISSING=[]，字型四步全過。
