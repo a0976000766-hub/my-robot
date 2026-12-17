@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const Battle := preload("res://scripts/battle/battle_system.gd")
 const BattleStage := preload("res://scripts/battle/battle_stage3d.gd")
+const Portraits := preload("res://scripts/visual/portraits.gd")
 
 var _data: Dictionary
 var _on_persist: Callable
@@ -22,6 +23,7 @@ var _move_mode := false
 var _cutin_panel: PanelContainer
 var _cutin_label: Label
 var _cutin_bars: Label
+var _cutin_portrait: TextureRect
 
 func setup(data: Dictionary, on_persist: Callable) -> void:
 	_data = data
@@ -62,7 +64,7 @@ func setup(data: Dictionary, on_persist: Callable) -> void:
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_show_setup()
 
-## SRW式特寫覆蓋層：上方雙方HP/EN條、底部頭像色塊+對話框（原創台詞）。
+## SRW式特寫覆蓋層：上方雙方HP/EN條、底部立繪+對話框（原創台詞）。
 func _build_cutin() -> void:
 	_cutin_bars = Label.new()
 	_cutin_bars.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -79,13 +81,20 @@ func _build_cutin() -> void:
 	_cutin_panel.add_theme_stylebox_override("panel", st)
 	_cutin_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_cutin_panel.offset_left = 30; _cutin_panel.offset_right = -30
-	_cutin_panel.offset_top = -150; _cutin_panel.offset_bottom = -18
+	_cutin_panel.offset_top = -172; _cutin_panel.offset_bottom = -18
 	_cutin_panel.visible = false
 	add_child(_cutin_panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	_cutin_panel.add_child(row)
+	_cutin_portrait = Portraits.make_rect("pilot", Vector2(124, 124))
+	row.add_child(_cutin_portrait)
 	_cutin_label = Label.new()
 	_cutin_label.add_theme_font_size_override("font_size", 26)
 	_cutin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_cutin_panel.add_child(_cutin_label)
+	_cutin_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cutin_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_cutin_label)
 
 func _show_cutin(ev: Dictionary) -> void:
 	var actor := Battle.unit_by_id(_state, String(ev["actor_id"]))
@@ -96,6 +105,9 @@ func _show_cutin(ev: Dictionary) -> void:
 		actor["name"], int(actor["hp"]), int(actor["max_hp"]), int(actor["energy"]),
 		target.get("name", ""), int(target.get("hp", 0)), int(target.get("max_hp", 1)), int(target.get("energy", 0))]
 	_cutin_bars.visible = true
+	var pid := Portraits.portrait_id_for_unit(actor)
+	_cutin_portrait.texture = Portraits.texture(pid)
+	_cutin_portrait.name = "Portrait_" + pid
 	var dmg_text := "MISS" if bool(ev.get("miss", false)) else str(int(ev["damage"]))
 	_cutin_label.text = "【%s】%s\n傷害 %s%s" % [actor["name"], String(ev.get("dialogue", "")),
 		dmg_text, "（暴擊）" if bool(ev.get("crit", false)) else ""]

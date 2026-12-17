@@ -5,3 +5,5 @@ assets/models/*.glb
 assets/models/*.png
 assets/models/*.import
 docs/*.png.import
+assets/portraits_src/
+assets/portraits/*.webp

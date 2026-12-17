@@ -61,3 +61,6 @@ M8 部署驗證：遠端 commit 0cdfcad，Actions 部署後網站 HTTP 200，ind
 - 字型四步：1掃描 899 字元重建子集；2 SAVE_ERR=0、.tres 637,457 bytes；3 has_char MISSING=[]；4 部署版 index.pck 複查見部署紀錄。
 - xvfb opengl3 截圖 docs/m9_screenshot.png、m9_battle_screenshot.png、m9_mech_screenshot.png 目視確認顏色與面板細節（首版貼圖全黑因 colorspace 設定清空像素，已修正重產）。
 - 未實測：手機實機 FPS（GLB 約 3 萬三角面+貼圖）、CI Blender 生成（需使用者貼新版 workflow）。
+
+## M11 立繪（2026-12-18）
+test_m11 14 PASS（四立繪512解碼、單位對應、機庫掛載、特寫切換、字型）；M1-M10回歸全 fail=0；截圖目視機庫/戰鬥對話立繪正常。

@@ -15,6 +15,7 @@ const MechHangar := preload("res://scripts/mech/mech_hangar.gd")
 const MechBattle := preload("res://scripts/mech/mech_battle.gd")
 const MechMockUI := preload("res://scripts/multiplayer/mech_mock_ui.gd")
 const Art := preload("res://scripts/visual/art_kit.gd")
+const Portraits := preload("res://scripts/visual/portraits.gd")
 
 var _data: Dictionary
 var _input_layer := InputAbstraction.new()
@@ -187,7 +188,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	_ui_layer = layer
 	add_child(layer)
-	var title := _label(layer, "我的機器人 My Robot — 基地機庫（M8 美術升級）", 30, Vector2(24, 16))
+	var title := _label(layer, "我的機器人 My Robot — 基地機庫（M11 立繪追加）", 30, Vector2(24, 16))
 	title.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
 	_label(layer, "拖曳旋轉・滾輪/雙指縮放・方向鍵也可操作", 18, Vector2(24, 58))
 	# 機器人名稱 + 存檔
@@ -334,6 +335,16 @@ func _build_equip_panel(layer: CanvasLayer) -> void:
 	box.custom_minimum_size = Vector2(368, 0)
 	box.add_theme_constant_override("separation", 6)
 	_panel.add_child(box)
+	# M11 機庫立繪：主角機 + 駕駛員
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 8)
+	box.add_child(prow)
+	for pid in ["hero", "pilot"]:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		prow.add_child(col)
+		col.add_child(Portraits.make_rect(pid, Vector2(158, 158)))
+		_panel_label(col, Portraits.NAMES[pid], 16)
 	_totals_label = _panel_label(box, "", 18)
 	_panel_label(box, "裝備槽（16 基礎 + 肩掛）", 20)
 	_slot_box = VBoxContainer.new()
