@@ -330,93 +330,185 @@ MOUNTS = {
 }
 
 
-# ---------------------------------------------------------------- 機器人
-def build_robot(M):
+# ---------------------------------------------------------------- 自訂網格（M13 正式美術：非方塊拼裝）
+def add_mesh(parent, verts, faces, mat, name="", smooth=False):
+    """verts/faces 以 Godot 座標給定，產生自訂網格（斜切/收腰/楔形裝甲）。"""
+    mesh = bpy.data.meshes.new(name or "CustomMesh")
+    mesh.from_pydata([tuple(P(*v)) for v in verts], [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name or "CustomMesh", mesh)
+    bpy.context.collection.objects.link(obj)
+    mod = obj.modifiers.new("bev", "BEVEL")
+    mod.width = 0.012
+    mod.segments = 1
+    mod.limit_method = "ANGLE"
+    return finish(obj, parent, mat, smooth)
+
+
+def tapered(parent, pos, h, w_bot, d_bot, w_top, d_top, mat, z_top=0.0, name=""):
+    """收腰梯形體：上下截面不同寬深（胸甲/大腿/前臂/脛甲），取代方塊。"""
+    x, y, z = pos
+    yb, yt = y - h / 2, y + h / 2
+    v = [(x - w_bot / 2, yb, z - d_bot / 2), (x + w_bot / 2, yb, z - d_bot / 2),
+         (x + w_bot / 2, yb, z + d_bot / 2), (x - w_bot / 2, yb, z + d_bot / 2),
+         (x - w_top / 2, yt, z + z_top - d_top / 2), (x + w_top / 2, yt, z + z_top - d_top / 2),
+         (x + w_top / 2, yt, z + z_top + d_top / 2), (x - w_top / 2, yt, z + z_top + d_top / 2)]
+    f = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+    return add_mesh(parent, v, f, mat, name)
+
+
+def wedge(parent, pos, w, h, d, mat, flip=1, name=""):
+    """楔形裝甲（腳尖/膝甲/裙甲尖）：前緣收尖。"""
+    x, y, z = pos
+    v = [(x - w / 2, y - h / 2, z - d / 2), (x + w / 2, y - h / 2, z - d / 2),
+         (x + w / 2, y - h / 2, z + d / 2), (x - w / 2, y - h / 2, z + d / 2),
+         (x - w / 2, y + h / 2, z - d / 2), (x + w / 2, y + h / 2, z - d / 2),
+         (x + w * 0.18, y + h / 2 * flip, z + d / 2), (x - w * 0.18, y + h / 2 * flip, z + d / 2)]
+    f = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+    return add_mesh(parent, v, f, mat, name)
+
+
+def fin(parent, pos, length, height, thick, mat, side=1, sweep=0.35, name=""):
+    """掃掠鰭片（天線/肩鰭/背包翼）：三角掃掠造型。"""
+    x, y, z = pos
+    v = [(x, y, z - thick / 2), (x + side * length, y + height, z - sweep - thick / 2),
+         (x + side * length * 0.25, y + height * 0.15, z - sweep * 0.4 - thick / 2),
+         (x, y, z + thick / 2), (x + side * length, y + height, z - sweep + thick / 2),
+         (x + side * length * 0.25, y + height * 0.15, z - sweep * 0.4 + thick / 2)]
+    f = [(0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]
+    return add_mesh(parent, v, f, mat, name)
+
+
+# ---------------------------------------------------------------- 機器人 M13
+def build_robot(M, variant=0):
+    """正式基礎機器人：正常人形略厚重、完整頭盔/胸甲核心/關節四肢/背包推進。
+    variant 0=A型（V字天線/圓肩/翼型背包），1=B型（獨角冠/層疊肩/炮塔背包）。
+    七掛載點 Mount_* 與裝備 offset 不變，16+1 Slot 資料不受影響。"""
     root = add_empty(None, name="Robot")
     mounts = {}
     for pid, pos in MOUNTS.items():
         mounts[pid] = add_empty(root, pos, name="Mount_" + pid)
     pm = {pid: M.part(pid, PART_COLORS[pid]) for pid in MOUNTS}
+    B = variant == 1
 
     def head(m, mat):
-        add_box(m, (0.52, 0.48, 0.54), (0, 0.26, 0), mat)
-        add_box(m, (0.58, 0.16, 0.58), (0, 0.52, 0), M.dark)
-        add_prism(m, (0.5, 0.2, 0.5), (0, 0.62, 0.02), mat)
-        add_box(m, (0.44, 0.2, 0.05), (0, 0.3, 0.29), M.dark)
-        add_box(m, (0.13, 0.055, 0.03), (-0.12, 0.32, 0.32), M.glow, name="EyeGlow")
-        add_box(m, (0.13, 0.055, 0.03), (0.12, 0.32, 0.32), M.glow, name="EyeGlowR")
-        add_box(m, (0.2, 0.06, 0.04), (0, 0.13, 0.3), M.joint)
-        vents(m, (0, 0.13, 0.33), 0.16, 2, M.dark)
-        add_box(m, (0.05, 0.42, 0.14), (-0.2, 0.78, 0.08), M.accent, (0, 0, 24))
-        add_box(m, (0.05, 0.42, 0.14), (0.2, 0.78, 0.08), M.accent, (0, 0, -24))
-        add_cyl(m, 0.018, 0.018, 0.5, (0.3, 0.82, -0.1), M.joint)
-        add_sphere(m, 0.05, (0.3, 1.08, -0.1), M.accent, name="AntennaLight")
-        for side in (-1, 1):
-            add_cyl(m, 0.14, 0.14, 0.12, (side * 0.32, 0.28, 0), M.joint, (0, 0, 90))
-            add_cyl(m, 0.07, 0.07, 0.05, (side * 0.4, 0.28, 0), M.glow, (0, 0, 90))
-            armor_plate(m, (0.16, 0.34, 0.4), (side * 0.3, 0.3, -0.05), mat, M.glow, M.dark,
-                        (0, side * 90, 0))
+        # 頭盔：圓頂殼 + 收窄面甲 + 下巴護甲 + 後腦散熱（非方塊）
+        add_sphere(m, 0.38, (0, 0.36, -0.02), mat, (0.94, 1.05, 1.02))
+        tapered(m, (0, 0.2, 0.1), 0.42, 0.34, 0.34, 0.52, 0.44, mat, z_top=-0.06)
+        wedge(m, (0, 0.02, 0.16), 0.3, 0.18, 0.3, M.dark)            # 下巴/頸護
+        add_box(m, (0.5, 0.09, 0.1), (0, 0.47, 0.24), mat, (-14, 0, 0))  # 眉甲
+        add_box(m, (0.42, 0.13, 0.04), (0, 0.36, 0.29), M.dark, (-8, 0, 0))  # 面罩
+        add_box(m, (0.14, 0.05, 0.03), (-0.12, 0.37, 0.315), M.glow, name="EyeGlow")
+        add_box(m, (0.14, 0.05, 0.03), (0.12, 0.37, 0.315), M.glow, name="EyeGlowR")
+        vents(m, (0, 0.16, 0.3), 0.18, 2, M.dark)                    # 口部格柵
+        vents(m, (0, 0.42, -0.32), 0.3, 3, M.dark)                   # 後腦散熱
+        for side in (-1, 1):                                          # 側面感測艙+頰甲
+            add_cyl(m, 0.15, 0.17, 0.14, (side * 0.31, 0.3, -0.02), M.joint, (0, 0, 90))
+            add_cyl(m, 0.075, 0.075, 0.06, (side * 0.39, 0.3, -0.02), M.glow, (0, 0, 90))
+            wedge(m, (side * 0.27, 0.1, 0.14), 0.14, 0.3, 0.34, mat)
+        if B:  # B型頭：中央獨角冠 + 後掠側鰭
+            fin(m, (0, 0.58, 0.16), 0.02, 0.62, 0.07, M.accent, 1, sweep=0.5)
+            add_box(m, (0.07, 0.55, 0.16), (0, 0.82, -0.08), M.accent, (-32, 0, 0))
+            for side in (-1, 1):
+                fin(m, (side * 0.24, 0.44, -0.05), 0.42, 0.3, 0.05, mat, side, sweep=0.45)
+        else:  # A型頭：V字天線鰭 + 通訊天線
+            for side in (-1, 1):
+                fin(m, (side * 0.06, 0.56, 0.18), 0.34, 0.42, 0.055, M.accent, side, sweep=0.12)
+            add_cyl(m, 0.016, 0.016, 0.52, (0.3, 0.78, -0.16), M.joint, (-8, 0, -6))
+            add_sphere(m, 0.05, (0.33, 1.05, -0.2), M.accent, name="AntennaLight")
 
     def torso(m, mat):
-        add_box(m, (0.62, 0.3, 0.5), (0, 0.78, 0), M.dark)
-        add_cyl(m, 0.24, 0.28, 0.3, (0, 0.72, 0), M.joint)
-        add_box(m, (1.08, 0.92, 0.64), (0, 0.42, 0), mat)
-        armor_plate(m, (0.46, 0.52, 0.12), (-0.28, 0.58, 0.36), mat, M.glow, M.dark, (-6, 8, 0))
-        armor_plate(m, (0.46, 0.52, 0.12), (0.28, 0.58, 0.36), mat, M.glow, M.dark, (-6, -8, 0))
-        add_torus(m, 0.17, 0.24, (0, 0.58, 0.42), M.joint, (90, 0, 0), "CoreRing")
-        add_sphere(m, 0.15, (0, 0.58, 0.44), M.glow, (1, 1, 0.55), "CoreGlow")
-        vents(m, (-0.34, 0.12, 0.34), 0.3, 3, M.dark)
-        vents(m, (0.34, 0.12, 0.34), 0.3, 3, M.dark)
-        add_box(m, (0.84, 0.3, 0.58), (0, -0.14, 0), M.dark)
-        add_box(m, (0.5, 0.1, 0.06), (0, -0.1, 0.31), M.accent)
-        for side in (-1, 1):
-            armor_plate(m, (0.42, 0.55, 0.1), (side * 0.42, -0.42, 0.22), mat, M.accent,
-                        M.dark, (14, side * -10, side * 6))
-            armor_plate(m, (0.4, 0.5, 0.1), (side * 0.58, -0.4, -0.12), mat, M.accent,
-                        M.dark, (8, side * -55, side * 8))
-            piston(m, (side * 0.48, 0.05, -0.3), 0.5, M.dark, M.joint, (12, 0, side * 8))
+        add_cyl(m, 0.2, 0.26, 0.34, (0, 0.82, 0), M.joint)           # 頸部關節
+        add_torus(m, 0.24, 0.32, (0, 0.72, 0), M.dark)               # 頸環
+        tapered(m, (0, 0.42, 0), 0.78, 0.78, 0.52, 1.22, 0.68, mat, z_top=0.03)  # 收腰胸甲
+        for side in (-1, 1):                                          # 立體胸肌甲（斜面）
+            wedge(m, (side * 0.3, 0.6, 0.34), 0.52, 0.5, 0.16, mat)
+            add_box(m, (0.4, 0.045, 0.03), (side * 0.3, 0.8, 0.42), M.glow, (0, side * -6, 0))
+            vents(m, (side * 0.36, 0.24, 0.3), 0.3, 3, M.dark)
+            piston(m, (side * 0.52, 0.02, -0.28), 0.52, M.dark, M.joint, (10, 0, side * 6))
+        add_torus(m, 0.17, 0.25, (0, 0.58, 0.42), M.joint, (90, 0, 0), "CoreRing")
+        add_sphere(m, 0.155, (0, 0.58, 0.44), M.glow, (1, 1, 0.55), "CoreGlow")
+        for i in range(3):                                            # 腹部分節裝甲
+            tapered(m, (0, -0.02 - i * 0.13, 0.06), 0.12, 0.62 - i * 0.05, 0.44,
+                    0.66 - i * 0.05, 0.46, M.dark if i % 2 else mat)
+        tapered(m, (0, -0.48, 0), 0.3, 0.92, 0.6, 0.74, 0.52, M.dark)  # 骨盆
+        add_box(m, (0.34, 0.12, 0.05), (0, -0.44, 0.32), M.accent)   # 腰帶核心燈
+        for side in (-1, 1):                                          # 裙甲（前/側/後）
+            wedge(m, (side * 0.34, -0.72, 0.24), 0.44, 0.52, 0.12, mat)
+            wedge(m, (side * 0.56, -0.7, -0.05), 0.14, 0.5, 0.52, mat)
+            wedge(m, (side * 0.32, -0.72, -0.28), 0.42, 0.5, 0.12, mat)
 
     def arm(m, mat, side):
-        add_sphere(m, 0.3, (side * 0.1, 0, 0), M.joint)
-        armor_plate(m, (0.52, 0.55, 0.62), (side * 0.22, 0.14, 0), mat, M.glow, M.dark,
-                    (0, 0, side * -8))
-        add_box(m, (0.56, 0.1, 0.66), (side * 0.24, 0.46, 0), M.dark, (0, 0, side * -8))
-        add_cyl(m, 0.17, 0.14, 0.62, (side * 0.2, -0.48, 0), M.joint)
-        piston(m, (side * 0.34, -0.5, -0.16), 0.55, M.dark, M.joint)
-        add_sphere(m, 0.19, (side * 0.2, -0.82, 0), M.dark)
-        armor_plate(m, (0.42, 0.78, 0.5), (side * 0.22, -1.22, 0.02), mat, M.accent, M.dark)
-        add_box(m, (0.08, 0.5, 0.3), (side * 0.48, -1.2, 0), M.dark, (0, 0, side * 5))
-        add_box(m, (0.28, 0.32, 0.32), (side * 0.22, -1.78, 0), M.dark)
-        for i in range(3):
-            add_box(m, (0.07, 0.22, 0.07),
-                    (side * 0.22 + (i - 1) * 0.1, -2.02, 0.06), M.joint, (18, 0, 0))
+        add_sphere(m, 0.3, (side * 0.08, 0, 0), M.joint)             # 肩關節球（內構）
+        if B:  # B型肩：三層疊甲 + 肩鰭
+            for i in range(3):
+                tapered(m, (side * (0.24 + i * 0.03), 0.34 - i * 0.24, 0), 0.26,
+                        0.72 - i * 0.08, 0.78 - i * 0.06, 0.58 - i * 0.08, 0.66 - i * 0.06, mat)
+            fin(m, (side * 0.3, 0.42, -0.1), 0.4, 0.34, 0.06, M.accent, side, sweep=0.3)
+        else:  # A型肩：圓弧肩甲殼 + 下緣環
+            add_sphere(m, 0.42, (side * 0.24, 0.2, 0), mat, (1.18, 0.6, 1.25))
+            wedge(m, (side * 0.26, 0.42, 0), 0.72, 0.18, 0.86, mat)
+            add_torus(m, 0.38, 0.48, (side * 0.24, -0.08, 0), M.dark)
+            add_box(m, (0.5, 0.05, 0.06), (side * 0.24, 0.34, 0.42), M.glow)
+        tapered(m, (side * 0.2, -0.52, 0), 0.58, 0.3, 0.32, 0.38, 0.4, M.joint)  # 上臂內構
+        wedge(m, (side * 0.38, -0.5, 0), 0.14, 0.52, 0.4, mat)       # 上臂外甲
+        piston(m, (side * 0.2, -0.55, -0.24), 0.55, M.dark, M.joint)
+        add_cyl(m, 0.2, 0.2, 0.36, (side * 0.2, -0.86, 0), M.dark, (0, 0, 90))  # 肘軸
+        add_cyl(m, 0.1, 0.1, 0.42, (side * 0.2, -0.86, 0), M.joint, (0, 0, 90))
+        if B:  # B型前臂：重裝 + 刃鰭
+            tapered(m, (side * 0.22, -1.28, 0.02), 0.8, 0.56, 0.6, 0.4, 0.44, mat)
+            fin(m, (side * 0.42, -1.05, -0.05), 0.3, -0.55, 0.06, M.accent, side, sweep=0.25)
+        else:  # A型前臂：流線收窄 + 外側鰭
+            tapered(m, (side * 0.22, -1.28, 0.02), 0.8, 0.44, 0.5, 0.34, 0.4, mat, z_top=-0.03)
+            wedge(m, (side * 0.46, -1.24, -0.02), 0.1, 0.62, 0.42, M.dark)
+        add_box(m, (0.36, 0.05, 0.04), (side * 0.22, -1.02, 0.28), M.accent)
+        add_cyl(m, 0.13, 0.13, 0.2, (side * 0.22, -1.74, 0), M.joint)  # 腕關節
+        tapered(m, (side * 0.22, -1.92, 0.02), 0.26, 0.3, 0.32, 0.26, 0.28, M.dark)  # 拳
+        for i in range(4):                                            # 手指（兩節）
+            fx = side * 0.22 + (i - 1.5) * 0.085
+            add_box(m, (0.065, 0.16, 0.07), (fx, -2.1, 0.08), M.joint, (24, 0, 0))
+            add_box(m, (0.06, 0.13, 0.06), (fx, -2.2, 0.14), M.joint, (52, 0, 0))
+        add_box(m, (0.07, 0.2, 0.07), (side * 0.08, -1.98, 0.12), M.joint, (18, 0, side * 30))
 
     def leg(m, mat, side):
-        armor_plate(m, (0.46, 0.82, 0.54), (0, 1.06, 0.02), mat, M.glow, M.dark)
-        add_cyl(m, 0.21, 0.21, 0.34, (0, 0.58, 0), M.joint, (0, 0, 90))
-        add_prism(m, (0.34, 0.34, 0.16), (0, 0.6, 0.3), M.accent)
-        armor_plate(m, (0.5, 0.78, 0.6), (0, 0.3, 0.02), mat, M.accent, M.dark)
-        vents(m, (side * 0.27, 0.42, 0), 0.34, 3, M.dark, (0, 90, 0))
-        piston(m, (side * 0.2, 0.75, -0.28), 0.7, M.dark, M.joint, (-10, 0, 0))
-        thruster(m, (0, 0.34, -0.42), 0.85, M.dark, M.glow)
-        add_box(m, (0.48, 0.17, 0.86), (0, 0.09, 0.14), M.dark)
-        add_prism(m, (0.44, 0.16, 0.34), (0, 0.1, 0.62), mat, (90, 0, 0))
-        add_box(m, (0.5, 0.06, 0.1), (0, 0.2, 0.42), M.glow)
+        add_sphere(m, 0.3, (0, 1.42, 0), M.joint, (1, 0.9, 1))       # 髖關節
+        tapered(m, (0, 1.08, 0.02), 0.72, 0.42, 0.48, 0.56, 0.6, mat, z_top=0.02)  # 大腿
+        wedge(m, (side * 0.3, 1.12, 0), 0.14, 0.66, 0.52, mat)       # 大腿側甲
+        add_box(m, (0.34, 0.05, 0.04), (0, 1.3, 0.32), M.glow)
+        add_cyl(m, 0.22, 0.22, 0.4, (0, 0.66, 0), M.dark, (0, 0, 90))  # 膝軸
+        wedge(m, (0, 0.68, 0.3), 0.38, 0.42, 0.2, M.accent)          # 膝甲尖
+        if B:  # B型腿：重脛甲 + 大型小腿推進器
+            tapered(m, (0, 0.32, 0.03), 0.62, 0.62, 0.68, 0.46, 0.52, mat)
+            thruster(m, (0, 0.36, -0.48), 1.05, M.dark, M.glow)
+            vents(m, (side * 0.33, 0.44, 0), 0.4, 3, M.dark, (0, 90, 0))
+        else:  # A型腿：流線脛甲 + 腓腸隆起
+            tapered(m, (0, 0.32, 0.04), 0.62, 0.5, 0.58, 0.4, 0.46, mat, z_top=-0.02)
+            add_sphere(m, 0.3, (0, 0.42, -0.24), mat, (0.85, 1.15, 0.8))
+            thruster(m, (0, 0.3, -0.46), 0.8, M.dark, M.glow)
+        piston(m, (side * 0.18, 0.82, -0.3), 0.72, M.dark, M.joint, (-9, 0, 0))
+        add_cyl(m, 0.16, 0.16, 0.32, (0, 0.14, -0.02), M.joint, (0, 0, 90))  # 腳踝
+        wedge(m, (0, 0.09, 0.16), 0.46, 0.18, 0.92, M.dark)          # 腳掌楔形
+        wedge(m, (0, 0.12, 0.52), 0.42, 0.14, 0.36, mat)             # 腳尖甲
+        add_box(m, (0.48, 0.05, 0.12), (0, 0.2, 0.3), M.glow)
+        add_box(m, (0.4, 0.16, 0.2), (0, 0.08, -0.34), M.dark)       # 腳跟支撐
 
     def backpack(m, mat):
-        add_box(m, (0.88, 1.02, 0.42), (0, 0, 0), mat)
-        armor_plate(m, (0.7, 0.8, 0.1), (0, 0.05, -0.26), mat, M.accent, M.dark)
-        vents(m, (0, 0.32, -0.34), 0.5, 3, M.dark)
+        tapered(m, (0, 0, 0.02), 1.05, 0.82, 0.42, 0.98, 0.48, mat)  # 主能源模組
+        wedge(m, (0, 0.08, -0.28), 0.72, 0.86, 0.14, mat)            # 後甲
+        vents(m, (0, 0.36, -0.38), 0.52, 3, M.dark)                   # 散熱格柵
+        add_box(m, (0.56, 0.18, 0.16), (0, 0.66, -0.05), M.dark)     # 上部掛載座（肩掛武器介面）
+        add_sphere(m, 0.09, (0, 0.66, -0.16), M.glow, name="BackpackLight")
         for side in (-1, 1):
-            add_cyl(m, 0.19, 0.22, 1.05, (side * 0.34, 0.12, -0.3), M.joint)
-            add_torus(m, 0.2, 0.25, (side * 0.34, 0.42, -0.3), M.accent)
-            thruster(m, (side * 0.34, -0.52, -0.3), 1.25, M.dark, M.glow)
-            add_box(m, (0.95, 0.07, 0.42), (side * 0.82, 0.52, -0.18), mat,
-                    (0, side * -18, side * 22))
-            add_box(m, (0.9, 0.04, 0.1), (side * 0.84, 0.56, -0.36), M.glow,
-                    (0, side * -18, side * 22))
-        add_box(m, (0.54, 0.2, 0.14), (0, 0.66, -0.08), M.dark)
-        add_sphere(m, 0.09, (0, 0.66, -0.18), M.glow, name="BackpackLight")
+            add_cyl(m, 0.2, 0.24, 1.1, (side * 0.36, 0.1, -0.34), M.joint)  # 燃料罐
+            add_torus(m, 0.21, 0.27, (side * 0.36, 0.44, -0.34), M.accent)
+            thruster(m, (side * 0.36, -0.56, -0.34), 1.3, M.dark, M.glow)    # 主推進器
+            if B:  # B型背包：雙炮塔模組
+                tapered(m, (side * 0.62, 0.72, -0.15), 0.42, 0.4, 0.62, 0.34, 0.52, mat)
+                add_cyl(m, 0.09, 0.11, 1.15, (side * 0.62, 0.78, 0.42), M.dark, (90, 0, 0))
+                add_torus(m, 0.12, 0.18, (side * 0.62, 0.78, 0.72), M.glow, (90, 0, 0))
+            else:  # A型背包：掃掠翼
+                fin(m, (side * 0.4, 0.34, -0.22), 1.05, 0.55, 0.07, mat, side, sweep=0.5)
+                fin(m, (side * 0.42, 0.4, -0.3), 0.95, 0.48, 0.035, M.glow, side, sweep=0.5)
 
     head(mounts["head"], pm["head"])
     torso(mounts["torso"], pm["torso"])
@@ -425,6 +517,41 @@ def build_robot(M):
     leg(mounts["leg_l"], pm["leg_l"], -1)
     leg(mounts["leg_r"], pm["leg_r"], 1)
     backpack(mounts["backpack"], pm["backpack"])
+    return root
+
+
+# ---------------------------------------------------------------- 武器 M13（2 種）
+def build_weapon_a(M):
+    """光束步槍：流線槍身+線圈+瞄準鏡+握把，原點在握把、槍口朝 +z。"""
+    root = add_empty(None, name="BeamRifle")
+    tapered(root, (0, 0.06, 0.18), 0.24, 0.16, 0.95, 0.13, 0.8, M.white)
+    wedge(root, (0, 0.2, 0.3), 0.1, 0.1, 0.7, M.blue)
+    add_cyl(root, 0.045, 0.055, 0.62, (0, 0.08, 0.92), M.dark, (90, 0, 0))
+    for i in range(3):
+        add_torus(root, 0.07, 0.115, (0, 0.08, 0.68 + i * 0.2), M.glow, (90, 0, 0))
+    add_cyl(root, 0.02, 0.06, 0.16, (0, 0.08, 1.3), M.glow, (90, 0, 0), "MuzzleGlow")
+    add_box(root, (0.07, 0.1, 0.3), (0, 0.28, 0.12), M.dark)         # 瞄準鏡
+    add_cyl(root, 0.05, 0.05, 0.1, (0, 0.28, 0.3), M.glow, (90, 0, 0))
+    add_box(root, (0.1, 0.34, 0.14), (0, -0.2, 0.02), M.dark, (14, 0, 0))   # 彈匣
+    add_box(root, (0.09, 0.26, 0.11), (0, -0.16, -0.28), M.dark, (-18, 0, 0))  # 握把
+    wedge(root, (0, 0.02, -0.48), 0.14, 0.26, 0.3, M.blue)           # 槍托
+    return root
+
+
+def build_weapon_b(M):
+    """重型磁軌炮：粗炮身+四線圈+散熱鰭+彈藥箱，原點在握把、炮口朝 +z。"""
+    root = add_empty(None, name="RailCannon")
+    tapered(root, (0, 0.1, 0.22), 0.4, 0.38, 1.0, 0.32, 0.85, M.dark)
+    wedge(root, (0, 0.34, 0.25), 0.3, 0.14, 0.8, M.red)
+    add_cyl(root, 0.12, 0.14, 1.0, (0, 0.12, 1.15), M.joint, (90, 0, 0))
+    for i in range(4):
+        add_torus(root, 0.17, 0.25, (0, 0.12, 0.72 + i * 0.3), M.accent, (90, 0, 0))
+    add_cyl(root, 0.05, 0.13, 0.22, (0, 0.12, 1.78), M.accent, (90, 0, 0), "MuzzleGlow")
+    for i in range(4):                                                # 散熱鰭
+        add_box(root, (0.44, 0.04, 0.1), (0, 0.32, -0.05 + i * 0.18), M.joint)
+    add_box(root, (0.34, 0.3, 0.5), (0, -0.28, 0.1), M.red)          # 彈藥箱
+    add_box(root, (0.1, 0.28, 0.12), (0, -0.2, -0.32), M.dark, (-16, 0, 0))
+    wedge(root, (0, 0.06, -0.52), 0.3, 0.38, 0.3, M.dark)
     return root
 
 
@@ -543,7 +670,7 @@ def build_boss(M):
 
 KEEP_NAMED = {"EyeGlow", "EyeGlowR", "CoreGlow", "CoreRing", "AntennaLight",
               "BackpackLight", "ThrusterFlame", "HeatBlade", "RailgunMuzzle",
-              "WeakCore", "BossMuzzle"}
+              "WeakCore", "BossMuzzle", "MuzzleGlow"}
 
 
 def join_meshes():
@@ -588,7 +715,10 @@ def export_one(builder, filename):
 
 
 if __name__ == "__main__":
-    export_one(build_robot, "robot.glb")
+    export_one(lambda M: build_robot(M, 0), "robot.glb")
+    export_one(lambda M: build_robot(M, 1), "robot_b.glb")
+    export_one(build_weapon_a, "weapon_a.glb")
+    export_one(build_weapon_b, "weapon_b.glb")
     export_one(build_mech, "mech.glb")
     export_one(build_boss, "boss.glb")
     print("BUILD_MODELS_DONE")

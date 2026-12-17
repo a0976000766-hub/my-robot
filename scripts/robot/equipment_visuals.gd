@@ -5,6 +5,7 @@ extends RefCounted
 const Catalog := preload("res://scripts/data/equipment_catalog.gd")
 const EquipSystem := preload("res://scripts/data/equipment_system.gd")
 const Art := preload("res://scripts/visual/art_kit.gd")
+const ModelLoader := preload("res://scripts/visual/model_loader.gd")
 
 const NODE_PREFIX := "Equip_"
 
@@ -53,6 +54,12 @@ static func _build_visual(slot: Dictionary, def: Dictionary) -> Node3D:
 	dark.albedo_color = Color(0.08, 0.09, 0.12)
 	dark.metallic = 0.6
 	dark.roughness = 0.4
+	if String(def["shape"]) in ["rifle", "cannon"]:
+		var wp := "res://assets/models/weapon_a.glb" if String(def["shape"]) == "rifle" else "res://assets/models/weapon_b.glb"
+		var w := ModelLoader.load_model(wp)
+		if w != null:
+			root.add_child(w)
+			return root
 	match String(def["shape"]):
 		"sensor":
 			_add(root, _box(Vector3(0.34, 0.16, 0.3)), Vector3.ZERO, body)

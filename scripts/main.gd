@@ -49,7 +49,7 @@ func _ready() -> void:
 	_yaw = float(_data.get("camera_yaw", 0.72))
 	_zoom = float(_data.get("camera_zoom", 11.0))
 	_build_environment()
-	_robot = _builder.build()
+	_robot = _builder.build(int(_data.get("robot_variant", 0)))
 	add_child(_robot)
 	_apply_saved_colors()
 	EquipVisuals.sync(_builder, _data)
@@ -207,7 +207,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	_ui_layer = layer
 	add_child(layer)
-	var title := _label(layer, "我的機器人 My Robot — 基地機庫工坊（M12 等角場景）", 30, Vector2(24, 16))
+	var title := _label(layer, "我的機器人 My Robot — 基地機庫工坊（M13 正式美術）", 30, Vector2(24, 16))
 	title.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
 	_label(layer, "拖曳旋轉・滾輪/雙指縮放・方向鍵也可操作", 18, Vector2(24, 58))
 	# 機器人名稱 + 存檔
@@ -219,6 +219,7 @@ func _build_ui() -> void:
 	layer.add_child(_name_edit)
 	_button(layer, "儲存", Vector2(256, 96), _on_save)
 	_button(layer, "重設視角", Vector2(24, 152), _on_reset_view)
+	_button(layer, "外型切換", Vector2(24, 656), _on_toggle_variant)
 	_button(layer, "開始戰鬥", Vector2(176, 152), open_battle)
 	_button(layer, "工坊", Vector2(328, 152), open_workshop)
 	_button(layer, "多人副本MOCK", Vector2(480, 152), open_mock_dungeon)
@@ -317,6 +318,7 @@ func _on_save() -> void:
 	_data["robot_name"] = _name_edit.text
 	_data["camera_yaw"] = _yaw
 	_data["camera_zoom"] = _zoom
+	_data["robot_variant"] = _builder.variant
 	var colors := {}
 	for pid in SaveSystem.PART_IDS:
 		colors[pid] = "#" + _builder.get_part_color(pid).to_html(false)
@@ -328,10 +330,27 @@ func _on_save() -> void:
 		_set_status("儲存失敗，錯誤碼 %d" % err)
 
 func _on_reset_view() -> void:
-	_yaw = 0.72
-	_pitch = 0.52
-	_zoom = 11.0
+	# M13 機庫展示：機器人為視覺焦點的近景角度（拖曳/縮放/方向鍵不變）
+	_yaw = 0.45
+	_pitch = 0.3
+	_zoom = 9.6
 	_update_camera()
+
+func _on_toggle_variant() -> void:
+	var colors := {}
+	for pid in SaveSystem.PART_IDS:
+		colors[pid] = _builder.get_part_color(pid)
+	var next := 1 - _builder.variant
+	remove_child(_robot)
+	_robot.free()
+	_robot = _builder.build(next)
+	add_child(_robot)
+	for pid in colors:
+		_builder.set_part_color(pid, colors[pid])
+	EquipVisuals.sync(_builder, _data)
+	_builder.highlight(_selected)
+	_data["robot_variant"] = next
+	_set_status("已切換外型" + RobotBuilder.VARIANT_NAMES[next] + "，按儲存保留")
 
 func _set_status(text: String) -> void:
 	if _status:
@@ -517,6 +536,7 @@ func _persist() -> void:
 	_data["robot_name"] = _name_edit.text
 	_data["camera_yaw"] = _yaw
 	_data["camera_zoom"] = _zoom
+	_data["robot_variant"] = _builder.variant
 	var colors := {}
 	for pid in SaveSystem.PART_IDS:
 		colors[pid] = "#" + _builder.get_part_color(pid).to_html(false)

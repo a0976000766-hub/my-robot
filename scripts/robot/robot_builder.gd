@@ -4,7 +4,8 @@ extends RefCounted
 
 const Art := preload("res://scripts/visual/art_kit.gd")
 const ModelLoader := preload("res://scripts/visual/model_loader.gd")
-const MODEL_PATH := "res://assets/models/robot.glb"
+const MODEL_PATHS := ["res://assets/models/robot.glb", "res://assets/models/robot_b.glb"]
+const VARIANT_NAMES := ["A型", "B型"]
 
 const PART_NAMES := {
 	"head": "頭部", "torso": "軀幹", "arm_l": "左臂", "arm_r": "右臂",
@@ -30,8 +31,13 @@ var _accent := Art.glow_mat(Color(1.0, 0.62, 0.15), 1.6)
 
 var using_glb := false
 
-func build() -> Node3D:
-	var glb := ModelLoader.load_model(MODEL_PATH)
+var variant := 0
+
+func build(p_variant: int = 0) -> Node3D:
+	variant = clampi(p_variant, 0, 1)
+	mounts.clear()
+	_materials.clear()
+	var glb := ModelLoader.load_model(MODEL_PATHS[variant])
 	if glb != null:
 		using_glb = true
 		glb.name = "Robot"
@@ -73,7 +79,7 @@ func highlight(part_id: String) -> void:
 		m.emission_enabled = pid == part_id
 		if m.emission_enabled:
 			m.emission = Color(1.0, 0.85, 0.2)
-			m.emission_energy_multiplier = 0.5
+			m.emission_energy_multiplier = 0.22
 
 func _add_part(root: Node3D, part_id: String, pos: Vector3, builder: Callable) -> void:
 	var mount := Node3D.new()
