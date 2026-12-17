@@ -1,10 +1,15 @@
 extends RefCounted
-## M8 巨型機甲 / Boss 美術升級：分層重裝甲、翼型背包、磁軌炮線圈、熱能刃、推進焰、
-## Boss 角盔/巨爪/弱點核心環。程序化建模（LOCAL），正式手作模型仍 PENDING。
+## M9 Blender 高模 PBR GLB 巨型機甲 / Boss（assets/models/mech.glb、boss.glb），
+## 缺檔退回 M8 程序化建模。命名節點 CoreGlow/HeatBlade/RailgunMuzzle/WeakCore 保留。
 
 const Art := preload("res://scripts/visual/art_kit.gd")
+const ModelLoader := preload("res://scripts/visual/model_loader.gd")
 
 static func build_player_mech() -> Node3D:
+	var glb := ModelLoader.load_model("res://assets/models/mech.glb")
+	if glb != null:
+		glb.name = "GiantMech"
+		return glb
 	var root := Node3D.new()
 	root.name = "GiantMech"
 	var armor := Art.mat(Color(0.16, 0.42, 0.85), 0.6, 0.3)
@@ -79,6 +84,10 @@ static func build_player_mech() -> Node3D:
 	return root
 
 static func build_boss_mech() -> Node3D:
+	var glb := ModelLoader.load_model("res://assets/models/boss.glb")
+	if glb != null:
+		glb.name = "BossMech"
+		return glb
 	var root := Node3D.new()
 	root.name = "BossMech"
 	var armor := Art.mat(Color(0.55, 0.10, 0.14), 0.55, 0.4)

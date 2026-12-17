@@ -25,3 +25,5 @@ M1 狀態：LOCAL 完成（2026-12-17），待使用者驗收；Web部署/手機
 
 M5規劃文件 docs/M5_MULTIPLAYER_PLAN.md 完成（2026-12-17）：Colyseus權威架構、主機成本、Boss/斷線/防重複、本地MOCK先行；未部署未付費，待使用者決策。
 M8 美術升級+3D戰鬥演出。狀態：LOCAL 完成（2026-12-17，機器人/機甲/Boss 分層裝甲外觀、機庫場景全息環、M3 3D 演出舞台、機甲戰鬥特效，測試37 PASS+M1-M7回歸全過），待使用者手機驗收；正式手作模型/多人連線/付費 PENDING。
+
+M9 Blender高模PBR升級。狀態：LOCAL 完成（2026-12-17，Blender程序化GLB+PBR貼圖、Godot優先載入缺檔退回M8、測試45 PASS+M1-M8回歸全過），部署版含GLB需使用者貼新版workflow（CI生成）；手作精修模型/多人連線/付費 PENDING。

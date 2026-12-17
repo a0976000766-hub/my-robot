@@ -1,8 +1,10 @@
 extends RefCounted
-## M8 程序化機器人美術升級：分層裝甲、發光面甲/核心、散熱格柵、裙甲、背包翼與推進焰。
+## M9 Blender 高模 PBR GLB 機器人（assets/models/robot.glb），缺檔退回 M8 程序化。
 ## 七個實體核心部位各有獨立掛載點 Node3D（裝備掛載於此）；左右共用造型、掛載獨立。
 
 const Art := preload("res://scripts/visual/art_kit.gd")
+const ModelLoader := preload("res://scripts/visual/model_loader.gd")
+const MODEL_PATH := "res://assets/models/robot.glb"
 
 const PART_NAMES := {
 	"head": "頭部", "torso": "軀幹", "arm_l": "左臂", "arm_r": "右臂",
@@ -26,7 +28,25 @@ var _joint := Art.mat(Color(0.32, 0.36, 0.44), 0.8, 0.28)
 var _glow := Art.glow_mat(Color(0.25, 0.9, 1.0), 2.4)
 var _accent := Art.glow_mat(Color(1.0, 0.62, 0.15), 1.6)
 
+var using_glb := false
+
 func build() -> Node3D:
+	var glb := ModelLoader.load_model(MODEL_PATH)
+	if glb != null:
+		using_glb = true
+		glb.name = "Robot"
+		for pid in PART_NAMES:
+			var mount := glb.find_child("Mount_" + pid, true, false) as Node3D
+			mounts[pid] = mount
+			for mi in mount.find_children("*", "MeshInstance3D", true, false):
+				var mesh_instance := mi as MeshInstance3D
+				for s in mesh_instance.mesh.get_surface_count():
+					var mat := mesh_instance.get_surface_override_material(s) as StandardMaterial3D
+					if mat != null and mat.resource_name == "armor_" + pid:
+						mat.albedo_color = DEFAULT_COLORS[pid]
+						_materials[pid] = mat
+		return glb
+	using_glb = false
 	var root := Node3D.new()
 	root.name = "Robot"
 	_add_part(root, "leg_l", Vector3(-0.34, 0, 0), func(m: Node3D, mat: Material) -> void: _leg(m, mat, -1.0))

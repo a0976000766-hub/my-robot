@@ -37,11 +37,20 @@ jobs:
           unzip -q /tmp/export_templates.tpz -d /tmp/export_templates
           cp /tmp/export_templates/templates/* ~/.local/share/godot/export_templates/4.7.2.stable/
 
+      - name: Install Blender (M9 GLB generation)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq blender
+          blender --version
+
+      - name: Generate GLB models (Blender PBR)
+        run: blender -b --factory-startup -P tools/blender/build_models.py
+
       - name: Headless import
         run: godot --headless --import
 
       - name: Smoke test
-        run: timeout 60 godot --headless --audio-driver Dummy --script res://tests/test_m7.gd
+        run: timeout 60 godot --headless --audio-driver Dummy --script res://tests/test_m9.gd
 
       - name: Export Web
         run: |
