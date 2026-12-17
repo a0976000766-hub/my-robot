@@ -16,6 +16,7 @@ const MechBattle := preload("res://scripts/mech/mech_battle.gd")
 const MechMockUI := preload("res://scripts/multiplayer/mech_mock_ui.gd")
 const Art := preload("res://scripts/visual/art_kit.gd")
 const Portraits := preload("res://scripts/visual/portraits.gd")
+const WorkshopScene := preload("res://scripts/visual/workshop_scene.gd")
 
 var _data: Dictionary
 var _input_layer := InputAbstraction.new()
@@ -23,7 +24,7 @@ var _builder := RobotBuilder.new()
 var _robot: Node3D
 var _camera: Camera3D
 var _yaw := 0.6
-var _pitch := 0.32
+var _pitch := 0.52
 var _zoom := 7.5
 var _selected := "torso"
 var _name_edit: LineEdit
@@ -41,11 +42,12 @@ var _mech_mode := false
 var _holo_rings: Array[Node3D] = []
 var _anim_time := 0.0
 var _gantry_lights: Array[OmniLight3D] = []
+var _workshop: Dictionary = {}
 
 func _ready() -> void:
 	_data = SaveSystem.load_data()
-	_yaw = float(_data.get("camera_yaw", 0.6))
-	_zoom = float(_data.get("camera_zoom", 7.5))
+	_yaw = float(_data.get("camera_yaw", 0.72))
+	_zoom = float(_data.get("camera_zoom", 11.0))
 	_build_environment()
 	_robot = _builder.build()
 	add_child(_robot)
@@ -162,6 +164,8 @@ func _build_environment() -> void:
 	dust.mesh = dust_mesh
 	dust.position = Vector3(0, 2.6, -2)
 	add_child(dust)
+	# M12 工坊場景（等角機庫：黃色吊臂/全息柱/維修台/貨櫃/藍色燈帶）
+	_workshop = WorkshopScene.build(self)
 	_camera = Camera3D.new()
 	_camera.fov = 50.0
 	add_child(_camera)
@@ -183,12 +187,27 @@ func _process(delta: float) -> void:
 		_holo_rings[i].rotation.y += delta * (0.35 if i % 2 == 0 else -0.25)
 	for i in _gantry_lights.size():
 		_gantry_lights[i].light_energy = 1.0 + sin(_anim_time * 2.0 + float(i) * PI) * 0.25
+	# M12 工坊動畫：吊箱搖晃、全息人形旋轉、機械臂擺動焊接閃爍
+	if not _workshop.is_empty():
+		var hook := _workshop["hook"] as Node3D
+		if is_instance_valid(hook):
+			hook.rotation.z = sin(_anim_time * 0.8) * 0.05
+			hook.rotation.x = cos(_anim_time * 0.63) * 0.035
+		var holo := _workshop["holo_figure"] as Node3D
+		if is_instance_valid(holo):
+			holo.rotation.y += delta * 0.9
+		var arm := _workshop["arm"] as Node3D
+		if is_instance_valid(arm):
+			arm.rotation.y = sin(_anim_time * 0.55) * 0.22
+			var weld := arm.find_child("WeldLight", false, false) as OmniLight3D
+			if weld:
+				weld.light_energy = 1.1 + (0.9 if fmod(_anim_time * 7.0, 1.0) < 0.45 else 0.0)
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	_ui_layer = layer
 	add_child(layer)
-	var title := _label(layer, "我的機器人 My Robot — 基地機庫（M11 立繪追加）", 30, Vector2(24, 16))
+	var title := _label(layer, "我的機器人 My Robot — 基地機庫工坊（M12 等角場景）", 30, Vector2(24, 16))
 	title.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
 	_label(layer, "拖曳旋轉・滾輪/雙指縮放・方向鍵也可操作", 18, Vector2(24, 58))
 	# 機器人名稱 + 存檔
@@ -309,9 +328,9 @@ func _on_save() -> void:
 		_set_status("儲存失敗，錯誤碼 %d" % err)
 
 func _on_reset_view() -> void:
-	_yaw = 0.6
-	_pitch = 0.32
-	_zoom = 7.5
+	_yaw = 0.72
+	_pitch = 0.52
+	_zoom = 11.0
 	_update_camera()
 
 func _set_status(text: String) -> void:

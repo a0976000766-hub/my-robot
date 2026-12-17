@@ -64,3 +64,7 @@ M8 部署驗證：遠端 commit 0cdfcad，Actions 部署後網站 HTTP 200，ind
 
 ## M11 立繪（2026-12-18）
 test_m11 14 PASS（四立繪512解碼、單位對應、機庫掛載、特寫切換、字型）；M1-M10回歸全 fail=0；截圖目視機庫/戰鬥對話立繪正常。
+
+## M12（2026-12-18）
+- test_m12：24 PASS / 0 FAIL（工坊元件節點17項、mesh 165、主場景掛載、全息旋轉、吊鉤搖晃、字型）。
+- M1-M11 回歸全 TEST_RESULT fail=0。截圖 docs/m12_screenshot.png 目視確認等角工坊。
