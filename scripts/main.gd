@@ -1,0 +1,478 @@
+extends Node3D
+## M4 基地/機庫（M2 裝備 + M3 策略戰鬥 + M4 工坊背包製造拆解成長補給）：3D 機器人展示、七部位換色、16+1 裝備槽穿脫相容檢查、背包、3D 外觀同步、本機存檔。
+## 狀態標示：LOCAL（本機實際執行）；多人/正式付費 PENDING，本機測試鑽石不混入正式帳號。
+
+const SaveSystem := preload("res://scripts/data/save_system.gd")
+const InputAbstraction := preload("res://scripts/input/input_abstraction.gd")
+const RobotBuilder := preload("res://scripts/robot/robot_builder.gd")
+const Catalog := preload("res://scripts/data/equipment_catalog.gd")
+const EquipSystem := preload("res://scripts/data/equipment_system.gd")
+const EquipVisuals := preload("res://scripts/robot/equipment_visuals.gd")
+const BattleUI := preload("res://scripts/battle/battle_ui.gd")
+const WorkshopUI := preload("res://scripts/workshop/workshop_ui.gd")
+const MockDungeonUI := preload("res://scripts/multiplayer/mock_dungeon_ui.gd")
+const MechHangar := preload("res://scripts/mech/mech_hangar.gd")
+const MechBattle := preload("res://scripts/mech/mech_battle.gd")
+const MechMockUI := preload("res://scripts/multiplayer/mech_mock_ui.gd")
+
+var _data: Dictionary
+var _input_layer := InputAbstraction.new()
+var _builder := RobotBuilder.new()
+var _robot: Node3D
+var _camera: Camera3D
+var _yaw := 0.6
+var _pitch := 0.32
+var _zoom := 7.5
+var _selected := "torso"
+var _name_edit: LineEdit
+var _status: Label
+var _part_label: Label
+var _buttons: Array[Button] = []
+var _selected_slot := "slot_weapon_r"
+var _panel: ScrollContainer
+var _totals_label: Label
+var _slot_box: VBoxContainer
+var _inv_box: VBoxContainer
+var _equip_info: Label
+var _ui_layer: CanvasLayer
+var _mech_mode := false
+
+func _ready() -> void:
+	_data = SaveSystem.load_data()
+	_yaw = float(_data.get("camera_yaw", 0.6))
+	_zoom = float(_data.get("camera_zoom", 7.5))
+	_build_environment()
+	_robot = _builder.build()
+	add_child(_robot)
+	_apply_saved_colors()
+	EquipVisuals.sync(_builder, _data)
+	_build_ui()
+	_update_camera()
+	_builder.highlight(_selected)
+	_set_status("機庫就緒（LOCAL）")
+
+func _build_environment() -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.02, 0.03, 0.07)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.65, 0.85)
+	env.ambient_light_energy = 0.7
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, -35, 0)
+	sun.light_energy = 1.1
+	add_child(sun)
+	var rim := OmniLight3D.new()
+	rim.position = Vector3(-4, 4, -4)
+	rim.light_color = Color(0.3, 0.7, 1.0)
+	rim.light_energy = 1.5
+	add_child(rim)
+	# 展示台
+	var platform := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 2.2
+	cyl.bottom_radius = 2.4
+	cyl.height = 0.25
+	platform.mesh = cyl
+	platform.position.y = -0.13
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.12, 0.16, 0.24)
+	pmat.metallic = 0.7
+	pmat.roughness = 0.3
+	pmat.emission_enabled = true
+	pmat.emission = Color(0.1, 0.5, 0.9)
+	pmat.emission_energy_multiplier = 0.35
+	platform.material_override = pmat
+	add_child(platform)
+	var floor_mi := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(40, 40)
+	floor_mi.mesh = plane
+	floor_mi.position.y = -0.26
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(0.05, 0.07, 0.12)
+	fmat.roughness = 0.9
+	floor_mi.material_override = fmat
+	add_child(floor_mi)
+	_camera = Camera3D.new()
+	_camera.fov = 50.0
+	add_child(_camera)
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	_ui_layer = layer
+	add_child(layer)
+	var title := _label(layer, "我的機器人 My Robot — 基地機庫（M7）", 30, Vector2(24, 16))
+	title.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
+	_label(layer, "拖曳旋轉・滾輪/雙指縮放・方向鍵也可操作", 18, Vector2(24, 58))
+	# 機器人名稱 + 存檔
+	_name_edit = LineEdit.new()
+	_name_edit.text = String(_data.get("robot_name", "初號機"))
+	_name_edit.position = Vector2(24, 96)
+	_name_edit.custom_minimum_size = Vector2(220, 44)
+	_name_edit.add_theme_font_size_override("font_size", 22)
+	layer.add_child(_name_edit)
+	_button(layer, "儲存", Vector2(256, 96), _on_save)
+	_button(layer, "重設視角", Vector2(24, 152), _on_reset_view)
+	_button(layer, "開始戰鬥", Vector2(176, 152), open_battle)
+	_button(layer, "工坊", Vector2(328, 152), open_workshop)
+	_button(layer, "多人副本MOCK", Vector2(480, 152), open_mock_dungeon)
+	_button(layer, "巨型機甲", Vector2(632, 152), open_mech_hangar)
+	_button(layer, "機甲副本M7", Vector2(784, 152), open_mech_mock)
+	# 七部位選取
+	_part_label = _label(layer, "", 22, Vector2(24, 216))
+	var y := 252.0
+	for pid in SaveSystem.PART_IDS:
+		var part_id: String = pid
+		_button(layer, RobotBuilder.PART_NAMES[part_id], Vector2(24, y), func() -> void: _select_part(part_id))
+		y += 52.0
+	_button(layer, "換色", Vector2(24, y + 8), _on_cycle_color)
+	_status = _label(layer, "", 18, Vector2(24, -40))
+	_status.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_status.position = Vector2(24, -44)
+	_refresh_part_label()
+	_build_equip_panel(layer)
+
+func _label(parent: Node, text: String, size: int, pos: Vector2) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.position = pos
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_size_override("font_size", size)
+	parent.add_child(l)
+	return l
+
+func _button(parent: Node, text: String, pos: Vector2, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.position = pos
+	b.custom_minimum_size = Vector2(140, 44)
+	b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	_buttons.append(b)
+	return b
+
+func _input(event: InputEvent) -> void:
+	if _mech_mode:
+		return
+	# 按鈕/輸入框上按下時不啟動拖曳旋轉
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		var p := (event as InputEventMouseButton).position
+		if _name_edit.get_global_rect().has_point(p):
+			return
+		for b in _buttons:
+			if is_instance_valid(b) and b.get_global_rect().has_point(p):
+				return
+		if _panel and _panel.visible and _panel.get_global_rect().has_point(p):
+			return
+	for cmd in _input_layer.handle_event(event):
+		if cmd["type"] == "rotate":
+			var d: Vector2 = cmd["delta"]
+			_yaw -= d.x * 0.008
+			_pitch = clampf(_pitch + d.y * 0.005, 0.05, 1.2)
+			_update_camera()
+		elif cmd["type"] == "zoom":
+			_zoom = clampf(_zoom * float(cmd["factor"]), 3.5, 14.0)
+			_update_camera()
+
+func _update_camera() -> void:
+	var target := Vector3(0, 1.7, 0)
+	var offset := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch)) * _zoom
+	_camera.position = target + offset
+	_camera.look_at(target, Vector3.UP)
+
+func _select_part(part_id: String) -> void:
+	_selected = part_id
+	_builder.highlight(part_id)
+	_refresh_part_label()
+
+func _refresh_part_label() -> void:
+	_part_label.text = "選取部位：" + String(RobotBuilder.PART_NAMES[_selected])
+
+func _on_cycle_color() -> void:
+	var cur := _builder.get_part_color(_selected)
+	var idx := 0
+	for i in RobotBuilder.COLOR_CYCLE.size():
+		if RobotBuilder.COLOR_CYCLE[i].is_equal_approx(cur):
+			idx = i + 1
+			break
+	var next: Color = RobotBuilder.COLOR_CYCLE[idx % RobotBuilder.COLOR_CYCLE.size()]
+	_builder.set_part_color(_selected, next)
+	_set_status(String(RobotBuilder.PART_NAMES[_selected]) + "已換色，按儲存保留")
+
+func _apply_saved_colors() -> void:
+	var colors: Dictionary = _data.get("part_colors", {})
+	for pid in colors:
+		var hex := String(colors[pid])
+		if hex != "":
+			_builder.set_part_color(pid, Color.html(hex))
+
+func _on_save() -> void:
+	_data["robot_name"] = _name_edit.text
+	_data["camera_yaw"] = _yaw
+	_data["camera_zoom"] = _zoom
+	var colors := {}
+	for pid in SaveSystem.PART_IDS:
+		colors[pid] = "#" + _builder.get_part_color(pid).to_html(false)
+	_data["part_colors"] = colors
+	var err := SaveSystem.save_data(_data)
+	if err == OK:
+		_set_status("已儲存（存檔版本 v%d）" % SaveSystem.SAVE_VERSION)
+	else:
+		_set_status("儲存失敗，錯誤碼 %d" % err)
+
+func _on_reset_view() -> void:
+	_yaw = 0.6
+	_pitch = 0.32
+	_zoom = 7.5
+	_update_camera()
+
+func _set_status(text: String) -> void:
+	if _status:
+		_status.text = text
+
+# ---- M2 裝備面板（右側）：17 槽 + 背包，穿脫經相容檢查，成功後 3D 同步並自動存檔 ----
+
+func _build_equip_panel(layer: CanvasLayer) -> void:
+	var toggle := _button(layer, "裝備/背包", Vector2(-580, 16), func() -> void: _panel.visible = not _panel.visible)
+	toggle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	toggle.position = Vector2(-580, 16)
+	_panel = ScrollContainer.new()
+	_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_panel.offset_left = -392
+	_panel.offset_right = -16
+	_panel.offset_top = -300
+	_panel.offset_bottom = 330
+	layer.add_child(_panel)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(368, 0)
+	box.add_theme_constant_override("separation", 6)
+	_panel.add_child(box)
+	_totals_label = _panel_label(box, "", 18)
+	_panel_label(box, "裝備槽（16 基礎 + 肩掛）", 20)
+	_slot_box = VBoxContainer.new()
+	_slot_box.add_theme_constant_override("separation", 4)
+	box.add_child(_slot_box)
+	_equip_info = _panel_label(box, "", 17)
+	_equip_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_panel_button(box, "拆下選取槽裝備", _on_unequip)
+	_panel_button(box, "解鎖肩掛槽（本機測試鑽石 50）", _on_unlock_shoulder)
+	_panel_label(box, "背包（點裝備安裝）", 20)
+	_inv_box = VBoxContainer.new()
+	_inv_box.add_theme_constant_override("separation", 4)
+	box.add_child(_inv_box)
+	_panel_button(box, "領取暫存獎勵", _on_claim_pending)
+	_refresh_equip_panel()
+
+func _panel_label(parent: Control, text: String, size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_size_override("font_size", size)
+	parent.add_child(l)
+	return l
+
+func _panel_button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(360, 42)
+	b.add_theme_font_size_override("font_size", 17)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	_buttons.append(b)
+	return b
+
+func _clear_box(box: VBoxContainer) -> void:
+	for child in box.get_children():
+		box.remove_child(child)
+		child.queue_free()
+
+func _refresh_equip_panel() -> void:
+	if _slot_box == null:
+		return
+	var t := EquipSystem.totals(_data)
+	_totals_label.text = "重量 %.0f/%.0f・能源 %.0f/%.0f・測試鑽石 %d" % [
+		t["weight"], t["max_weight"], maxf(0.0, t["energy"]), t["max_energy"], int(_data["diamonds_local_test"])]
+	_clear_box(_slot_box)
+	for slot in Catalog.SLOTS:
+		var slot_id: String = slot["id"]
+		var inst_id := EquipSystem.equipped_instance(_data, slot_id)
+		var text := String(slot["name"]) + "："
+		if bool(slot.get("requires_unlock", false)) and not bool(_data["shoulder_unlocked"]):
+			text += "未解鎖"
+		elif inst_id == "":
+			text += "空"
+		else:
+			text += _inst_text(inst_id)
+		if slot_id == _selected_slot:
+			text = "> " + text
+		_panel_button(_slot_box, text, func() -> void: _select_slot(slot_id))
+	_clear_box(_inv_box)
+	_panel_label(_inv_box, "背包 %d/%d・暫存獎勵 %d" % [
+		(_data["inventory"] as Array).size(), int(_data.get("inventory_capacity", EquipSystem.INVENTORY_CAPACITY)),
+		(_data["pending_rewards"] as Array).size()], 16)
+	for inst_id in (_data["inventory"] as Array):
+		var id: String = inst_id
+		_panel_button(_inv_box, _inst_text(id), func() -> void: _on_equip_from_inventory(id))
+	_refresh_equip_info()
+
+func _inst_text(inst_id: String) -> String:
+	var inst := EquipSystem.instance_of(_data, inst_id)
+	if inst.is_empty():
+		return inst_id
+	var def := Catalog.def_by_id(String(inst["def_id"]))
+	var rarity: Dictionary = Catalog.RARITIES[String(def["rarity"])]
+	var text := "%s（%s Lv%d）" % [def["name"], rarity["name"], int(def["level"])]
+	if int(inst.get("ammo_max", 0)) > 0:
+		text += " 彈藥%d/%d" % [int(inst["ammo"]), int(inst["ammo_max"])]
+	if String(inst.get("bound_robot_id", "")) != "":
+		text += " 已綁定"
+	if bool(inst.get("paid", false)):
+		text += " 付費"
+	return text
+
+func _refresh_equip_info() -> void:
+	var slot := Catalog.slot_by_id(_selected_slot)
+	var inst_id := EquipSystem.equipped_instance(_data, _selected_slot)
+	var core_name := "擴充邏輯層" if String(slot["core"]) == "expansion" \
+		else String(RobotBuilder.PART_NAMES[String(slot["core"])])
+	var text := "選取槽：%s（掛載：%s）\n" % [slot["name"], core_name]
+	if inst_id == "":
+		text += "目前為空，從背包點同類型裝備安裝。"
+	else:
+		var def := Catalog.def_by_id(String(EquipSystem.instance_of(_data, inst_id)["def_id"]))
+		text += "已裝：" + _inst_text(inst_id)
+		text += "\n重量 %.0f・能源 %.0f・尺寸 %d" % [float(def["weight"]), float(def["energy"]), int(def["size"])]
+	_equip_info.text = text
+
+func _select_slot(slot_id: String) -> void:
+	_selected_slot = slot_id
+	var core := String(Catalog.slot_by_id(slot_id)["core"])
+	if RobotBuilder.PART_NAMES.has(core):
+		_select_part(core)
+	_refresh_equip_panel()
+
+func _on_equip_from_inventory(inst_id: String) -> void:
+	var def := Catalog.def_by_id(String(EquipSystem.instance_of(_data, inst_id)["def_id"]))
+	# 優先選取槽（類型相符），否則找第一個通過相容檢查的同類型槽；全不過顯示第一個錯誤原因。
+	var candidates: Array[String] = []
+	if String(Catalog.slot_by_id(_selected_slot)["type"]) == String(def["type"]):
+		candidates.append(_selected_slot)
+	for slot in Catalog.SLOTS:
+		if String(slot["type"]) == String(def["type"]) and not candidates.has(slot["id"]):
+			candidates.append(slot["id"])
+	var first_error := {}
+	for slot_id in candidates:
+		var result := EquipSystem.equip(_data, inst_id, slot_id)
+		if result["ok"]:
+			_selected_slot = slot_id
+			_after_equip_change("已安裝：" + _inst_text(inst_id))
+			return
+		if first_error.is_empty():
+			first_error = result
+	_set_status("無法安裝：" + String(first_error.get("message", "無相容裝備槽")))
+
+func _on_unequip() -> void:
+	var result := EquipSystem.unequip(_data, _selected_slot)
+	if result["ok"]:
+		_after_equip_change("已拆下回背包")
+	else:
+		_set_status(String(result["message"]))
+
+func _on_unlock_shoulder() -> void:
+	var result := EquipSystem.unlock_shoulder(_data)
+	if result["ok"]:
+		_after_equip_change("肩掛武器槽已解鎖（本機測試）")
+	else:
+		_set_status(String(result["message"]))
+
+func _on_claim_pending() -> void:
+	var result := EquipSystem.claim_pending(_data)
+	_after_equip_change(String(result["message"]))
+
+func _after_equip_change(message: String) -> void:
+	EquipVisuals.sync(_builder, _data)
+	_refresh_equip_panel()
+	_persist()
+	_set_status(message)
+
+func _persist() -> void:
+	_data["robot_name"] = _name_edit.text
+	_data["camera_yaw"] = _yaw
+	_data["camera_zoom"] = _zoom
+	var colors := {}
+	for pid in SaveSystem.PART_IDS:
+		colors[pid] = "#" + _builder.get_part_color(pid).to_html(false)
+	_data["part_colors"] = colors
+	SaveSystem.save_data(_data)
+
+## M3：開啟策略戰鬥介面（LOCAL 單機）。
+func open_battle() -> void:
+	var ui := BattleUI.new()
+	add_child(ui)
+	ui.setup(_data, func() -> void:
+		EquipVisuals.sync(_builder, _data)
+		_refresh_equip_panel()
+		_persist())
+
+
+## M4：開啟工坊（背包/製造/拆解/成長/補給，LOCAL 單機）。
+func open_workshop() -> void:
+	var ui := WorkshopUI.new()
+	add_child(ui)
+	ui.setup(_data, func() -> void:
+		EquipVisuals.sync(_builder, _data)
+		_refresh_equip_panel()
+		_persist())
+
+
+## M5：開啟多人副本本地 MOCK（非正式連線，畫面明示 MOCK）。
+func open_mock_dungeon() -> void:
+	var ui := MockDungeonUI.new()
+	add_child(ui)
+	ui.setup(_data, func() -> void:
+		EquipVisuals.sync(_builder, _data)
+		_refresh_equip_panel()
+		_persist())
+
+
+## M6：開啟巨型機甲專用機庫（製造流程/模組/出擊，LOCAL 單機）。
+func open_mech_hangar() -> void:
+	_mech_mode = true
+	_ui_layer.visible = false
+	var hangar := MechHangar.new()
+	add_child(hangar)
+	hangar.setup(_data, _persist, func() -> void:
+		hangar.queue_free()
+		open_mech_battle(), func() -> void:
+		hangar.queue_free()
+		_mech_mode = false
+		_ui_layer.visible = true
+		_camera.current = true
+		_refresh_equip_panel())
+
+
+## M7：開啟機甲多人副本本地 MOCK + 排行榜（非正式連線，畫面明示 MOCK）。
+func open_mech_mock() -> void:
+	var ui := MechMockUI.new()
+	add_child(ui)
+	ui.setup(_data, func() -> void:
+		EquipVisuals.sync(_builder, _data)
+		_refresh_equip_panel()
+		_persist())
+
+
+## M6：第三人稱即時機甲戰鬥；結束/撤退回專用機庫。
+func open_mech_battle() -> void:
+	_mech_mode = true
+	_ui_layer.visible = false
+	var battle := MechBattle.new()
+	add_child(battle)
+	battle.setup(_data, _persist, func() -> void:
+		battle.queue_free()
+		open_mech_hangar())
