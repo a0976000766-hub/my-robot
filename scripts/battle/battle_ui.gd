@@ -18,6 +18,10 @@ var _units_box: VBoxContainer
 var _actions_box: HBoxContainer
 var _title: Label
 var _stage: Node3D
+var _move_mode := false
+var _cutin_panel: PanelContainer
+var _cutin_label: Label
+var _cutin_bars: Label
 
 func setup(data: Dictionary, on_persist: Callable) -> void:
 	_data = data
@@ -37,7 +41,7 @@ func setup(data: Dictionary, on_persist: Callable) -> void:
 	_root.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_root.offset_left = -440
 	_root.offset_right = 440
-	_root.offset_top = -348
+	_root.offset_top = -302
 	_root.offset_bottom = -10
 	add_child(_root)
 	var scroll := ScrollContainer.new()
@@ -46,7 +50,8 @@ func setup(data: Dictionary, on_persist: Callable) -> void:
 	_box.custom_minimum_size = Vector2(842, 0)
 	_box.add_theme_constant_override("separation", 8)
 	scroll.add_child(_box)
-	_title = _label(_box, "策略戰鬥（M8 3D演出・LOCAL 單機）", 28)
+	_title = _label(_box, "策略戰鬥（M10 格子地圖・戰鬥特寫・LOCAL）", 28)
+	_build_cutin()
 	_units_box = VBoxContainer.new()
 	_units_box.add_theme_constant_override("separation", 4)
 	_box.add_child(_units_box)
@@ -56,6 +61,49 @@ func setup(data: Dictionary, on_persist: Callable) -> void:
 	_log_label = _label(_box, "", 17)
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_show_setup()
+
+## SRW式特寫覆蓋層：上方雙方HP/EN條、底部頭像色塊+對話框（原創台詞）。
+func _build_cutin() -> void:
+	_cutin_bars = Label.new()
+	_cutin_bars.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_cutin_bars.add_theme_font_size_override("font_size", 24)
+	_cutin_bars.add_theme_color_override("font_shadow_color", Color.BLACK)
+	_cutin_bars.visible = false
+	add_child(_cutin_bars)
+	_cutin_panel = PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.03, 0.06, 0.1, 0.92)
+	st.border_color = Color(0.3, 0.85, 0.75)
+	st.set_border_width_all(2)
+	st.set_content_margin_all(14)
+	_cutin_panel.add_theme_stylebox_override("panel", st)
+	_cutin_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_cutin_panel.offset_left = 30; _cutin_panel.offset_right = -30
+	_cutin_panel.offset_top = -150; _cutin_panel.offset_bottom = -18
+	_cutin_panel.visible = false
+	add_child(_cutin_panel)
+	_cutin_label = Label.new()
+	_cutin_label.add_theme_font_size_override("font_size", 26)
+	_cutin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cutin_panel.add_child(_cutin_label)
+
+func _show_cutin(ev: Dictionary) -> void:
+	var actor := Battle.unit_by_id(_state, String(ev["actor_id"]))
+	var target := Battle.unit_by_id(_state, String(ev["target_id"]))
+	if actor.is_empty():
+		return
+	_cutin_bars.text = "%s HP %d/%d EN %d        %s HP %d/%d EN %d" % [
+		actor["name"], int(actor["hp"]), int(actor["max_hp"]), int(actor["energy"]),
+		target.get("name", ""), int(target.get("hp", 0)), int(target.get("max_hp", 1)), int(target.get("energy", 0))]
+	_cutin_bars.visible = true
+	var dmg_text := "MISS" if bool(ev.get("miss", false)) else str(int(ev["damage"]))
+	_cutin_label.text = "【%s】%s\n傷害 %s%s" % [actor["name"], String(ev.get("dialogue", "")),
+		dmg_text, "（暴擊）" if bool(ev.get("crit", false)) else ""]
+	_cutin_panel.visible = true
+	get_tree().create_timer(1.8).timeout.connect(func() -> void:
+		if is_instance_valid(_cutin_panel):
+			_cutin_panel.visible = false
+			_cutin_bars.visible = false)
 
 func _label(parent: Control, text: String, size: int) -> Label:
 	var l := Label.new()
@@ -85,7 +133,7 @@ func _show_setup() -> void:
 		_stage.queue_free()
 		_stage = null
 	_state = {}
-	_title.text = "策略戰鬥（M8 3D演出・LOCAL 單機，AI 隊友非多人連線）"
+	_title.text = "策略戰鬥（M10 格子地圖・LOCAL，AI 隊友非多人連線）"
 	_clear(_units_box)
 	_clear(_actions_box)
 	Battle.ensure_battle_state(_data)
@@ -132,7 +180,8 @@ func _start() -> void:
 	_refresh_battle()
 
 func _unit_text(u: Dictionary) -> String:
-	var text := "%s 生命 %d/%d 能量 %d" % [u["name"], int(u["hp"]), int(u["max_hp"]), int(u["energy"])]
+	var text := "%s (%d,%d)%s 生命 %d/%d 能量 %d" % [u["name"], (u["pos"] as Vector2i).x, (u["pos"] as Vector2i).y,
+		Battle.TERRAIN[Battle.terrain_at(u["pos"])]["name"], int(u["hp"]), int(u["max_hp"]), int(u["energy"])]
 	if int(u["shield"]) > 0:
 		text += " 護盾 %d" % int(u["shield"])
 	if not u["alive"]:
@@ -171,7 +220,27 @@ func _refresh_battle() -> void:
 	if cur.is_empty() or bool(cur["ai"]):
 		_label(_actions_box, "等待行動…", 19)
 		return
-	_label(_actions_box, "%s 行動：" % cur["name"], 19)
+	_label(_actions_box, "%s 行動（移動力 %d・射程 %d-%d）：" % [cur["name"], int(cur["move_pts"]), Battle.ATTACK_RANGE.x, Battle.ATTACK_RANGE.y], 19)
+	_button(_actions_box, "移動" if not _move_mode else "取消移動", func() -> void:
+		_move_mode = not _move_mode
+		if is_instance_valid(_stage):
+			if _move_mode:
+				_stage.show_highlights(Battle.reachable_cells(_state, cur), Color(0.3, 0.7, 1.0))
+			else:
+				_stage.clear_highlights()
+		_refresh_battle(), bool(cur["moved"]))
+	if _move_mode:
+		for cell in Battle.reachable_cells(_state, cur):
+			var c: Vector2i = cell
+			_button(_units_box, "移動到 (%d,%d) %s" % [c.x, c.y, Battle.TERRAIN[Battle.terrain_at(c)]["name"]],
+				func() -> void:
+					var r := Battle.player_action(_state, {"type": "move", "cell": c})
+					_move_mode = false
+					if is_instance_valid(_stage):
+						_stage.clear_highlights()
+					if not r["ok"]:
+						_log_label.text = String(r["message"])
+					_refresh_battle())
 	_button(_actions_box, "攻擊", func() -> void: _act({"type": "attack", "target_id": _selected_target}))
 	for skill_id in (cur["skills"] as Array):
 		var sid: String = skill_id
@@ -215,6 +284,7 @@ func _act(action: Dictionary) -> void:
 	if not result["ok"]:
 		_log_label.text = String(result["message"]) + "\n" + _log_label.text
 		return
+	var ev_count := (_state["events"] as Array).size()
 	Battle.advance_after_player(_state)
 	if is_instance_valid(_stage) and not actor.is_empty():
 		var target_id := String(action.get("target_id", ""))
@@ -231,7 +301,10 @@ func _act(action: Dictionary) -> void:
 		var diff := 0
 		if not after.is_empty() and hp_before.has(target_id):
 			diff = absi(int(hp_before[target_id]) - int(after["hp"]))
-		_stage.play_attack(String(actor["id"]), target_id, diff, kind)
+		_stage.play_cutin(String(actor["id"]), target_id, diff, kind)
+		var evs: Array = _state["events"]
+		if evs.size() > ev_count:
+			_show_cutin(evs[ev_count])
 	_refresh_battle()
 
 func _exit_tree() -> void:

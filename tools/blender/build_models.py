@@ -298,7 +298,7 @@ def piston(parent, pos, length, mat_outer, mat_inner, rot=(0, 0, 0)):
 # ---------------------------------------------------------------- 材質組
 class Mats:
     def __init__(self):
-        tex_armor = make_pbr_textures("armor", base_rough=0.34, seed=11)
+        tex_armor = make_pbr_textures("armor", base_rough=0.55, seed=11) # M10 動畫風：低金屬高粗糙近賽璐璐
         tex_dark = make_pbr_textures("dark", base_rough=0.48, seed=23)
         self.tex = tex_armor
         self.dark = make_material("dark_frame", (0.10, 0.11, 0.15), tex_dark, 0.7, 0.48)
@@ -314,14 +314,14 @@ class Mats:
         self.red = make_material("armor_red", (0.55, 0.10, 0.14), tex_armor, roughness=0.42)
 
     def part(self, part_id, color):
-        return make_material("armor_" + part_id, color, self.tex)
+        return make_material("armor_" + part_id, color, self.tex, metallic=0.25, roughness=0.55)
 
 
-PART_COLORS = {
-    "head": (0.85, 0.88, 0.92), "torso": (0.15, 0.45, 0.85),
-    "arm_l": (0.20, 0.55, 0.90), "arm_r": (0.20, 0.55, 0.90),
-    "leg_l": (0.25, 0.28, 0.35), "leg_r": (0.25, 0.28, 0.35),
-    "backpack": (0.90, 0.45, 0.15),
+PART_COLORS = { # M10 原創動畫風配色：白裝甲/藍四肢/紅胸甲/黃V字天線（不抄版權角色）
+    "head": (0.95, 0.96, 0.98), "torso": (0.85, 0.16, 0.18),
+    "arm_l": (0.12, 0.38, 0.95), "arm_r": (0.12, 0.38, 0.95),
+    "leg_l": (0.92, 0.93, 0.96), "leg_r": (0.92, 0.93, 0.96),
+    "backpack": (0.12, 0.38, 0.95),
 }
 MOUNTS = {
     "leg_l": (-0.34, 0, 0), "leg_r": (0.34, 0, 0), "torso": (0, 1.55, 0),

@@ -11,10 +11,10 @@ const PART_NAMES := {
 	"leg_l": "左腿", "leg_r": "右腿", "backpack": "背包",
 }
 const DEFAULT_COLORS := {
-	"head": Color(0.85, 0.88, 0.92), "torso": Color(0.15, 0.45, 0.85),
-	"arm_l": Color(0.20, 0.55, 0.90), "arm_r": Color(0.20, 0.55, 0.90),
-	"leg_l": Color(0.25, 0.28, 0.35), "leg_r": Color(0.25, 0.28, 0.35),
-	"backpack": Color(0.90, 0.45, 0.15),
+	"head": Color(0.95, 0.96, 0.98), "torso": Color(0.85, 0.16, 0.18),
+	"arm_l": Color(0.12, 0.38, 0.95), "arm_r": Color(0.12, 0.38, 0.95),
+	"leg_l": Color(0.92, 0.93, 0.96), "leg_r": Color(0.92, 0.93, 0.96),
+	"backpack": Color(0.12, 0.38, 0.95),
 }
 const COLOR_CYCLE: Array[Color] = [
 	Color(0.15, 0.45, 0.85), Color(0.85, 0.20, 0.25), Color(0.20, 0.75, 0.35),

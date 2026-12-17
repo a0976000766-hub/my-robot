@@ -9,14 +9,29 @@ const EquipSystem := preload("res://scripts/data/equipment_system.gd")
 const Workshop := preload("res://scripts/workshop/workshop_system.gd") # M4 升級/詞條有效數值
 
 const MAX_TEAM := 5
+const GRID_W := 12
+const GRID_H := 9
+const ATTACK_RANGE := Vector2i(1, 4) # 一般武器射程（格）
+const TERRAIN := { # SRW式地形：防禦/迴避修正，水域不可通行
+	"plain": {"name": "平原", "def": 0, "eva": 0},
+	"forest": {"name": "森林", "def": 10, "eva": 10},
+	"mountain": {"name": "山地", "def": 20, "eva": 5},
+	"water": {"name": "水域", "def": 0, "eva": 0},
+}
+const DIALOGUE := {
+	"attack": "目標鎖定，全力出擊！", "power_shot": "能量集中，一擊貫穿！",
+	"missile_barrage": "全彈發射，覆蓋目標區域！", "repair": "別倒下，修復系統全開！",
+	"shield_charge": "護盾展開，擋下這一擊！", "overdrive": "超頻驅動，機體極限解放！",
+	"counter": "還沒完，看我的反擊！", "miss": "太快了，被躲開了！", "down": "機體……到極限了……",
+}
 const RESUPPLY_COST_PER_AMMO := 2 # 本機信用點 / 發
 
 const SKILLS := {
-	"power_shot": {"name": "集中射擊", "cost": 30, "cooldown": 2, "mult": 1.8, "ammo_cost": 2, "target": "enemy", "desc": "單體 180% 傷害"},
-	"missile_barrage": {"name": "飛彈齊射", "cost": 45, "cooldown": 3, "mult": 1.1, "ammo_cost": 3, "target": "all_enemies", "desc": "全體敵人 110% 傷害"},
-	"shield_charge": {"name": "護盾充能", "cost": 25, "cooldown": 3, "mult": 0.0, "ammo_cost": 0, "target": "self", "desc": "獲得護盾吸收"},
-	"overdrive": {"name": "超頻驅動", "cost": 20, "cooldown": 3, "mult": 0.0, "ammo_cost": 0, "target": "self", "desc": "攻擊提升 2 回合"},
-	"repair": {"name": "戰場修復", "cost": 35, "cooldown": 3, "mult": 0.0, "ammo_cost": 0, "target": "ally", "desc": "修復友軍 25% 生命"},
+	"power_shot": {"name": "集中射擊", "cost": 30, "cooldown": 2, "mult": 1.8, "ammo_cost": 2, "target": "enemy", "range": Vector2i(1, 5), "desc": "射程1-5 單體 180% 傷害"},
+	"missile_barrage": {"name": "飛彈齊射", "cost": 45, "cooldown": 3, "mult": 1.1, "ammo_cost": 3, "target": "all_enemies", "range": Vector2i(3, 6), "desc": "射程3-6 全體敵人 110% 傷害"},
+	"shield_charge": {"name": "護盾充能", "cost": 25, "cooldown": 3, "mult": 0.0, "ammo_cost": 0, "target": "self", "range": Vector2i(0, 0), "desc": "獲得護盾吸收"},
+	"overdrive": {"name": "超頻驅動", "cost": 20, "cooldown": 3, "mult": 0.0, "ammo_cost": 0, "target": "self", "range": Vector2i(0, 0), "desc": "攻擊提升 2 回合"},
+	"repair": {"name": "戰場修復", "cost": 35, "cooldown": 3, "mult": 0.0, "ammo_cost": 0, "target": "ally", "range": Vector2i(0, 3), "desc": "射程0-3 修復友軍 25% 生命"},
 }
 
 const ALLY_PRESETS := [
@@ -133,7 +148,73 @@ static func _unit(u: Dictionary) -> Dictionary:
 		u["weapon_ammo"] = []
 	if not u.has("shield_ammo"):
 		u["shield_ammo"] = []
+	u["pos"] = Vector2i(-1, -1)
+	u["move_pts"] = clampi(3 + int(u["spd"]) / 6, 4, 7) # SRW式移動力
+	u["moved"] = false
 	return u
+
+static func terrain_at(cell: Vector2i) -> String:
+	# 固定地形佈局（原創地圖）：森林帶、山地、水域
+	if cell.x in [4, 5] and cell.y in [1, 2, 6, 7]:
+		return "forest"
+	if cell.x == 6 and cell.y in [0, 8]:
+		return "mountain"
+	if cell.x in [7, 8] and cell.y == 4:
+		return "water"
+	if cell.x == 3 and cell.y in [0, 8]:
+		return "forest"
+	return "plain"
+
+static func grid_distance(a: Vector2i, b: Vector2i) -> int:
+	return absi(a.x - b.x) + absi(a.y - b.y)
+
+static func in_range(attacker: Dictionary, target: Dictionary, r: Vector2i) -> bool:
+	var d := grid_distance(attacker["pos"], target["pos"])
+	return d >= r.x and d <= r.y
+
+## 可移動格（BFS，移動力內、水域與佔據格不可停）。
+static func reachable_cells(state: Dictionary, u: Dictionary) -> Array:
+	var occupied := {}
+	for other in state["units"]:
+		if other["alive"] and other["id"] != u["id"]:
+			occupied[other["pos"]] = true
+	var start: Vector2i = u["pos"]
+	var dist := {start: 0}
+	var queue: Array = [start]
+	while not queue.is_empty():
+		var cur: Vector2i = queue.pop_front()
+		for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nxt: Vector2i = cur + dir
+			if nxt.x < 0 or nxt.y < 0 or nxt.x >= GRID_W or nxt.y >= GRID_H:
+				continue
+			if dist.has(nxt) or terrain_at(nxt) == "water":
+				continue
+			var cost := int(dist[cur]) + (2 if terrain_at(nxt) in ["forest", "mountain"] else 1)
+			if cost > int(u["move_pts"]):
+				continue
+			dist[nxt] = cost
+			queue.append(nxt)
+	var out: Array = []
+	for cell in dist:
+		if cell != start and not occupied.has(cell):
+			out.append(cell)
+	return out
+
+## 移動（不結束回合，每回合一次）。
+static func move_unit(state: Dictionary, u: Dictionary, cell: Vector2i) -> Dictionary:
+	if bool(u.get("moved", false)):
+		return {"ok": false, "code": "already_moved", "message": "本回合已移動"}
+	if not reachable_cells(state, u).has(cell):
+		return {"ok": false, "code": "unreachable", "message": "無法移動到該格"}
+	u["pos"] = cell
+	u["moved"] = true
+	_log(state, "%s 移動到 (%d,%d) %s。" % [u["name"], cell.x, cell.y, TERRAIN[terrain_at(cell)]["name"]])
+	return {"ok": true, "message": "移動"}
+
+static func _event(state: Dictionary, actor: Dictionary, target: Dictionary, kind: String, damage: int, crit := false, miss := false) -> void:
+	(state["events"] as Array).append({"actor_id": actor["id"], "target_id": target["id"],
+		"kind": kind, "damage": damage, "crit": crit, "miss": miss,
+		"dialogue": DIALOGUE.get(kind, ""), "actor_name": actor["name"], "target_name": target["name"]})
 
 ## 開始戰鬥：隊伍 1..5 台、敵人至少 1。seed 固定可重現（測試用）。
 static func start_battle(allies: Array, enemies: Array, stage_index: int, seed_value: int = 0) -> Dictionary:
@@ -146,6 +227,10 @@ static func start_battle(allies: Array, enemies: Array, stage_index: int, seed_v
 		rng.seed = seed_value
 	else:
 		rng.randomize()
+	for i in allies.size():
+		allies[i]["pos"] = Vector2i(2, clampi(4 + (i - allies.size() / 2) * 2, 0, GRID_H - 1))
+	for i in enemies.size():
+		enemies[i]["pos"] = Vector2i(5, clampi(4 + (i - enemies.size() / 2) * 2, 0, GRID_H - 1))
 	var units: Array = []
 	units.append_array(allies)
 	units.append_array(enemies)
@@ -153,7 +238,7 @@ static func start_battle(allies: Array, enemies: Array, stage_index: int, seed_v
 		"ok": true, "battle_id": "battle_%d_%d" % [Time.get_ticks_msec(), rng.randi()],
 		"stage_index": stage_index, "round": 1, "units": units, "order": [],
 		"turn_index": 0, "log": [], "finished": false, "result": "",
-		"ammo_used": {}, "rng": rng,
+		"ammo_used": {}, "rng": rng, "events": [],
 	}
 	_new_round(state)
 	_log(state, "戰鬥開始：%s（我方 %d 台對敵方 %d 台）" % [
@@ -170,6 +255,7 @@ static func _new_round(state: Dictionary) -> void:
 	state["turn_index"] = 0
 	for u in alive:
 		u["defending"] = false
+		u["moved"] = false
 		u["energy"] = mini(int(u["max_energy"]), int(u["energy"]) + int(u["regen"]))
 		if int(u["atk_buff_rounds"]) > 0:
 			u["atk_buff_rounds"] = int(u["atk_buff_rounds"]) - 1
@@ -199,11 +285,13 @@ static func alive_units(state: Dictionary, side: String) -> Array:
 			out.append(u)
 	return out
 
-## 玩家行動：action {type: attack/skill/defend, skill_id, target_id}
+## 玩家行動：action {type: move/attack/skill/defend, skill_id, target_id, cell}
 static func player_action(state: Dictionary, action: Dictionary) -> Dictionary:
 	var u := current_unit(state)
 	if u.is_empty() or bool(u["ai"]):
 		return {"ok": false, "code": "not_player_turn", "message": "現在不是玩家回合"}
+	if String(action.get("type", "")) == "move":
+		return move_unit(state, u, action.get("cell", Vector2i(-1, -1)))
 	return _do_action(state, u, action)
 
 ## 連續執行 AI 回合直到玩家回合或戰鬥結束。
@@ -217,7 +305,11 @@ static func run_ai_turns(state: Dictionary) -> void:
 			continue
 		if not bool(u["ai"]):
 			return
-		_do_action(state, u, _ai_choose(state, u))
+		var choice := _ai_choose(state, u)
+		_ai_move(state, u, choice)
+		var res := _do_action(state, u, choice)
+		if not res["ok"]: # 射程外等情況改防禦，避免卡死
+			_do_action(state, u, {"type": "defend"})
 		_after_turn(state)
 
 static func _advance_round(state: Dictionary) -> void:
@@ -254,6 +346,33 @@ static func _check_end(state: Dictionary) -> bool:
 		_log(state, "敗北，我方全數癱瘓。")
 		return true
 	return false
+
+## AI 移動：往目標靠近到武器射程內，優先地形加成格。
+static func _ai_move(state: Dictionary, u: Dictionary, choice: Dictionary) -> void:
+	if String(choice.get("type", "")) == "defend":
+		return
+	var target := unit_by_id(state, String(choice.get("target_id", "")))
+	if target.is_empty() or target["id"] == u["id"]:
+		var foes := alive_units(state, "ally" if u["side"] == "enemy" else "enemy")
+		if foes.is_empty():
+			return
+		target = _weakest(foes)
+	var r := ATTACK_RANGE
+	if String(choice.get("type", "")) == "skill":
+		r = SKILLS[String(choice["skill_id"])]["range"]
+	if in_range(u, target, r):
+		return
+	var best: Vector2i = u["pos"]
+	var best_score := 9999
+	for cell in reachable_cells(state, u):
+		var d := grid_distance(cell, target["pos"])
+		var score := absi(d - clampi(d, r.x, r.y)) * 10 + d
+		score -= int(TERRAIN[terrain_at(cell)]["def"]) / 5
+		if score < best_score:
+			best_score = score
+			best = cell
+	if best != (u["pos"] as Vector2i):
+		move_unit(state, u, best)
 
 static func _ai_choose(state: Dictionary, u: Dictionary) -> Dictionary:
 	var foes := alive_units(state, "ally" if u["side"] == "enemy" else "enemy")
@@ -302,6 +421,8 @@ static func _do_action(state: Dictionary, u: Dictionary, action: Dictionary) -> 
 			return {"ok": false, "code": "not_enough_energy", "message": "能量不足"}
 		if int((u["cooldowns"] as Dictionary).get(skill_id, 0)) > 0:
 			return {"ok": false, "code": "skill_cooldown", "message": "技能冷卻中"}
+		if String(s["target"]) == "enemy" and not in_range(u, unit_by_id(state, String(action.get("target_id", ""))), s["range"]):
+			return {"ok": false, "code": "out_of_range", "message": "目標在射程外（射程 %d-%d），請先移動" % [s["range"].x, s["range"].y]}
 		u["energy"] = int(u["energy"]) - int(s["cost"])
 		u["cooldowns"][skill_id] = int(s["cooldown"]) + 1
 		match skill_id:
@@ -309,9 +430,11 @@ static func _do_action(state: Dictionary, u: Dictionary, action: Dictionary) -> 
 				var gain := 60 + int(u["def"]) * 2
 				u["shield"] = int(u["shield"]) + gain
 				_log(state, "%s 使用護盾充能，護盾 +%d。" % [u["name"], gain])
+				_event(state, u, u, "shield_charge", gain)
 			"overdrive":
 				u["atk_buff_rounds"] = 3
 				_log(state, "%s 超頻驅動，攻擊提升！" % u["name"])
+				_event(state, u, u, "overdrive", 0)
 			"repair":
 				var t := unit_by_id(state, String(action.get("target_id", u["id"])))
 				if t.is_empty() or not t["alive"]:
@@ -319,28 +442,32 @@ static func _do_action(state: Dictionary, u: Dictionary, action: Dictionary) -> 
 				var heal := int(float(t["max_hp"]) * 0.25)
 				t["hp"] = mini(int(t["max_hp"]), int(t["hp"]) + heal)
 				_log(state, "%s 修復 %s，生命 +%d。" % [u["name"], t["name"], heal])
+				_event(state, u, t, "repair", heal)
 			"missile_barrage":
 				_consume_ammo(state, u, int(s["ammo_cost"]))
 				_log(state, "%s 飛彈齊射！" % u["name"])
 				for foe in alive_units(state, "enemy" if u["side"] == "ally" else "ally"):
-					_strike(state, u, foe, float(s["mult"]))
+					if in_range(u, foe, s["range"]):
+						_strike(state, u, foe, float(s["mult"]), "missile_barrage")
 			"power_shot":
 				_consume_ammo(state, u, int(s["ammo_cost"]))
 				var t2 := unit_by_id(state, String(action.get("target_id", "")))
 				_log(state, "%s 集中射擊 %s！" % [u["name"], t2["name"]])
-				_strike(state, u, t2, float(s["mult"]))
+				_strike(state, u, t2, float(s["mult"]), "power_shot")
 		return {"ok": true, "message": String(s["name"])}
 	# 一般攻擊
 	var target := unit_by_id(state, String(action.get("target_id", "")))
 	if target.is_empty() or not target["alive"] or target["side"] == u["side"]:
 		return {"ok": false, "code": "target_invalid", "message": "目標無效"}
+	if not in_range(u, target, ATTACK_RANGE):
+		return {"ok": false, "code": "out_of_range", "message": "目標在射程外（射程 %d-%d），請先移動" % [ATTACK_RANGE.x, ATTACK_RANGE.y]}
 	var mult := 1.0
 	if not (u["weapon_ammo"] as Array).is_empty():
 		if _consume_ammo(state, u, 1) == 0:
 			mult = 0.5
 			_log(state, "%s 史詩武器彈藥耗盡，改用基礎火力。" % u["name"])
 	u["energy"] = mini(int(u["max_energy"]), int(u["energy"]) + 10)
-	_strike(state, u, target, mult)
+	_strike(state, u, target, mult, "attack")
 	return {"ok": true, "message": "攻擊"}
 
 ## 消耗史詩以上武器彈藥，回傳實際消耗數並記錄供結算補給。
@@ -357,16 +484,19 @@ static func _consume_ammo(state: Dictionary, u: Dictionary, amount: int) -> int:
 			state["ammo_used"][inst_id] = int(state["ammo_used"].get(inst_id, 0)) + take
 	return used
 
-static func _strike(state: Dictionary, attacker: Dictionary, target: Dictionary, mult: float) -> void:
+static func _strike(state: Dictionary, attacker: Dictionary, target: Dictionary, mult: float, kind := "attack", is_counter := false) -> void:
 	var rng: RandomNumberGenerator = state["rng"]
-	var hit_chance := clampf(0.85 + float(int(attacker["hit"]) - int(target["eva"])) * 0.01, 0.5, 0.98)
+	var terr: Dictionary = TERRAIN[terrain_at(target["pos"])]
+	var hit_chance := clampf(0.85 + float(int(attacker["hit"]) - int(target["eva"]) - int(terr["eva"])) * 0.01, 0.5, 0.98)
 	if rng.randf() > hit_chance:
 		_log(state, "%s 攻擊 %s，被閃避！" % [attacker["name"], target["name"]])
+		_event(state, attacker, target, "miss", 0, false, true)
+		_counter(state, attacker, target, kind, is_counter)
 		return
 	var atk := float(attacker["atk"]) * mult
 	if int(attacker["atk_buff_rounds"]) > 0:
 		atk *= 1.3
-	var dmg := atk * 100.0 / (100.0 + float(target["def"]) * 2.0)
+	var dmg := atk * 100.0 / (100.0 + float(target["def"]) * 2.0 + float(terr["def"]))
 	dmg *= rng.randf_range(0.9, 1.1)
 	var crit := rng.randf() * 100.0 < float(attacker["crit"])
 	if crit:
@@ -399,9 +529,20 @@ static func _strike(state: Dictionary, attacker: Dictionary, target: Dictionary,
 	_log(state, "%s 對 %s 造成 %d 傷害%s（剩餘 %d/%d）" % [
 		attacker["name"], target["name"], final, "（暴擊）" if crit else "",
 		int(target["hp"]), int(target["max_hp"])])
+	_event(state, attacker, target, "counter" if is_counter else kind, final, crit)
 	if int(target["hp"]) <= 0:
 		target["alive"] = false
 		_log(state, "%s 被擊破！" % target["name"])
+	else:
+		_counter(state, attacker, target, kind, is_counter)
+
+## SRW式反擊：被攻擊方存活且攻擊者在反擊射程內時反擊一次（飛彈齊射不觸發）。
+static func _counter(state: Dictionary, attacker: Dictionary, target: Dictionary, kind: String, is_counter: bool) -> void:
+	if is_counter or kind == "missile_barrage" or not target["alive"] or not attacker["alive"]:
+		return
+	if in_range(target, attacker, ATTACK_RANGE):
+		_log(state, "%s 反擊！" % target["name"])
+		_strike(state, target, attacker, 0.7, "counter", true)
 
 ## 勝負結算：獎勵、掉落、彈藥消耗與補給（信用點不足部分補充）、戰績；同一 battle_id 只結算一次。
 static func settle(data: Dictionary, state: Dictionary) -> Dictionary:

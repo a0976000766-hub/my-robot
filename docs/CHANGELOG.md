@@ -29,3 +29,9 @@ Godot 4.7.2 初始化（Compatibility/單執行緒Web preset）、基地機庫�
 
 ## M9 Blender 高模 PBR 升級（2026-12-17）
 Blender 程序化建模 tools/blender/build_models.py：機器人/巨型機甲/Boss 倒角分層裝甲、液壓活塞、散熱格柵、推進器、線圈炮等細節，PBR 貼圖程序化產生（albedo 面板刻線磨損/roughness/metallic/normal，256px 內嵌 GLB）；輸出 assets/models/{robot,mech,boss}.glb（合計約 2.9MB、約 3 萬三角面，依掛載點+材質合併 mesh、命名節點保留）。Godot scripts/visual/model_loader.gd 載入 GLB（解包包裝節點、材質複製多實例獨立、依材質名套基底色），robot_builder/mech_builder 優先 GLB、缺檔自動退回 M8 程序化；七掛載點 Mount_* 位置與命名節點（EyeGlow/CoreGlow/AntennaLight/BackpackLight/ThrusterFlame/HeatBlade/RailgunMuzzle/WeakCore/BossMuzzle）保留，換色/高亮/裝備同步不變。GLB 為二進位不入 repo（.gitignore），CI workflow 更新版含 apt 安裝 Blender 生成 GLB 後 import，smoke test 改 test_m9；部署版需使用者貼上新版 workflow 後才會含 GLB，未貼前部署版自動退回 M8 程序化外觀。狀態 LOCAL；手作精修模型仍 PENDING，多人 CONNECTED 仍 PENDING（MOCK 不變）。
+
+## M10 SRW式格子戰鬥（2026-12-18）
+- 一般戰鬥改格子地圖：12x9地形（平原/森林/山地/水域，地形防禦迴避修正）、移動力、武器射程（一般1-4/集中1-5/飛彈3-6）、AI移動靠近、被攻擊反擊。
+- 戰鬥演出特寫：鏡頭切近、突進斬擊光束、大傷害數字、底部對話框（原創台詞）、上方雙方HP/EN條。
+- 機器人外觀動畫風：白裝甲/藍四肢/紅胸甲原創配色、低金屬近賽璐璐材質（不抄版權角色）。
+- 測試 test_m10 全過，M1-M9 回歸 fail=0，字型四步（含部署版複查）。
