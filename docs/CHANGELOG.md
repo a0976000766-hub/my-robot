@@ -51,3 +51,9 @@ Blender 程序化建模 tools/blender/build_models.py：機器人/巨型機甲/B
 - 2種外型A/B（頭/肩/臂/腿/背包各2種，機庫外型切換+存檔）+2種武器GLB（光束步槍/重型磁軌炮，裝備自動載入）。
 - 保留16+1 Slot、七掛載、左右獨立、綁定與存檔；機庫重設視角改機器人焦點近景。
 - 文件 docs/M13_ART_UPGRADE.md（問題清單/規格/外部工具工作包）。測試test_m13全過，字型四步。
+
+## M14 Three.js 展示版（2026-12-18）
+新增 three/index.html：Three.js 0.160（jsDelivr CDN）+ GLTFLoader 載入共用 GLB，
+七部位依 Mount_* 逐一 A/B 混搭、右手武器/第17肩掛替換、裝甲換色、
+OrbitControls 旋轉縮放平移。workflow 新增複製步驟部署至 Pages 子路徑 /three/，
+需使用者貼新版 workflow 後生效。展示頁不含遊戲數值/存檔/多人。

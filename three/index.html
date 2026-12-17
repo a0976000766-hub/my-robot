@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>我的機器人 My Robot — Three.js 模型展示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:#0b1220;color:#e8f2ff;overflow:hidden}
+#app{position:fixed;inset:0}canvas{display:block}
+#panel{position:fixed;left:10px;right:10px;bottom:10px;background:rgba(10,20,40,.88);border:1px solid #2b6cb0;border-radius:14px;padding:10px 12px;max-height:46vh;overflow:auto;backdrop-filter:blur(6px)}
+h1{font-size:17px;margin:0 0 4px}.sub{font-size:12px;color:#9fc3e8;margin-bottom:8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}.lbl{width:64px;font-size:13px;color:#bcd7f5}
+button{background:#16345e;color:#e8f2ff;border:1px solid #3b82c4;border-radius:9px;padding:7px 12px;font-size:14px;min-height:38px}
+button.on{background:#1d6fd1;border-color:#7cc4ff;font-weight:700}
+#status{font-size:12px;color:#8fe3ff;margin-top:6px}
+@media(min-width:760px){#panel{left:auto;width:360px;top:10px;bottom:auto;max-height:94vh}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<div id="app"></div>
+<div id="panel">
+<h1>🤖 我的機器人 — Three.js 展示</h1>
+<div class="sub">拖曳旋轉・雙指/滾輪縮放・右鍵平移。七部位可逐一換 A/B 型混搭，武器掛右手＋第17肩掛。</div>
+<div id="parts"></div>
+<div class="row"><span class="lbl">右手武器</span>
+<button data-w="none">無</button><button data-w="weapon_a" class="on">光束步槍</button><button data-w="weapon_b">重型磁軌炮</button></div>
+<div class="row"><span class="lbl">17肩掛</span>
+<button data-s="none" class="on">無</button><button data-s="weapon_a">步槍</button><button data-s="weapon_b">磁軌炮</button></div>
+<div class="row"><span class="lbl">裝甲色</span>
+<button data-c="#ffffff" class="on">原色</button><button data-c="#ffd9a0">沙漠金</button><button data-c="#b8ffd9">翡翠</button><button data-c="#ffc4d6">櫻粉</button><button data-c="#9db8ff">深空藍</button></div>
+<div class="row"><button id="allA">全 A 型</button><button id="allB">全 B 型</button><button id="spin">自動旋轉</button><button id="reset">重設視角</button></div>
+<div id="status">載入模型中…</div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+
+const PARTS=[['head','頭部'],['torso','軀幹'],['arm_l','左臂'],['arm_r','右臂'],['leg_l','左腿'],['leg_r','右腿'],['backpack','背包']];
+const state={parts:Object.fromEntries(PARTS.map(p=>[p[0],'A'])),weapon:'weapon_a',shoulder:'none',color:'#ffffff'};
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true; renderer.toneMapping=THREE.ACESFilmicToneMapping;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0b1220);
+scene.fog=new THREE.Fog(0x0b1220,18,40);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,100);
+const CAM0=new THREE.Vector3(4.6,3.1,7.2), TGT0=new THREE.Vector3(0,1.9,0);
+camera.position.copy(CAM0);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.copy(TGT0); controls.enableDamping=true;
+controls.minDistance=3; controls.maxDistance=16; controls.maxPolarAngle=1.65;
+
+scene.add(new THREE.HemisphereLight(0xbfe3ff,0x1a2438,1.1));
+const sun=new THREE.DirectionalLight(0xffffff,2.6);
+sun.position.set(5,9,6); sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024); scene.add(sun);
+const rim=new THREE.DirectionalLight(0x4db8ff,1.4); rim.position.set(-6,4,-7); scene.add(rim);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(4.2,48),
+  new THREE.MeshStandardMaterial({color:0x14263f,metalness:.6,roughness:.35}));
+floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(2.1,.035,10,72),
+  new THREE.MeshBasicMaterial({color:0x35c8ff}));
+ring.rotation.x=Math.PI/2; ring.position.y=.02; scene.add(ring);
+
+const loader=new GLTFLoader();
+const load=u=>new Promise((res,rej)=>loader.load(u,g=>res(g.scene),undefined,rej));
+let srcA,srcB,weapons={},robot=new THREE.Group();
+scene.add(robot);
+
+function tint(root){
+  const c=new THREE.Color(state.color);
+  root.traverse(o=>{ if(o.isMesh){ o.castShadow=true;
+    if(o.material && /armor/.test(o.material.name||'')){
+      o.material=o.material.clone(); o.material.color.copy(c); }}});
+}
+function mountOf(src,part){
+  let found=null;
+  src.traverse(o=>{ if(o.name==='Mount_'+part) found=o; });
+  return found;
+}
+function rebuild(){
+  scene.remove(robot); robot=new THREE.Group(); scene.add(robot);
+  for(const [part] of PARTS){
+    const src=state.parts[part]==='A'?srcA:srcB;
+    const m=mountOf(src,part);
+    if(m) robot.add(m.clone(true));
+  }
+  if(state.weapon!=='none'&&weapons[state.weapon]){
+    const w=weapons[state.weapon].clone(true);
+    w.position.set(1.12,1.05,.35); w.rotation.x=.12; robot.add(w);
+  }
+  if(state.shoulder!=='none'&&weapons[state.shoulder]){
+    const w=weapons[state.shoulder].clone(true);
+    w.position.set(-.95,3.15,-.15); w.scale.setScalar(.8); robot.add(w);
+  }
+  tint(robot);
+  const mix=PARTS.map(([p,l])=>l+state.parts[p]).join(' ');
+  document.getElementById('status').textContent='目前組裝：'+mix+
+    '｜右手：'+({none:'無',weapon_a:'光束步槍',weapon_b:'磁軌炮'})[state.weapon]+
+    '｜17肩掛：'+({none:'無',weapon_a:'步槍',weapon_b:'磁軌炮'})[state.shoulder];
+}
+const partsEl=document.getElementById('parts');
+for(const [part,label] of PARTS){
+  const row=document.createElement('div'); row.className='row';
+  row.innerHTML=`<span class="lbl">${label}</span>`;
+  for(const v of ['A','B']){
+    const b=document.createElement('button'); b.textContent=v+' 型';
+    b.dataset.part=part; b.dataset.v=v; if(v==='A')b.classList.add('on');
+    b.onclick=()=>{ state.parts[part]=v; sync(); rebuild(); };
+    row.appendChild(b);
+  }
+  partsEl.appendChild(row);
+}
+function sync(){
+  document.querySelectorAll('[data-part]').forEach(b=>
+    b.classList.toggle('on',state.parts[b.dataset.part]===b.dataset.v));
+  document.querySelectorAll('[data-w]').forEach(b=>b.classList.toggle('on',state.weapon===b.dataset.w));
+  document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',state.shoulder===b.dataset.s));
+  document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',state.color===b.dataset.c));
+}
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{state.weapon=b.dataset.w;sync();rebuild();});
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{state.shoulder=b.dataset.s;sync();rebuild();});
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{state.color=b.dataset.c;sync();rebuild();});
+document.getElementById('allA').onclick=()=>{PARTS.forEach(p=>state.parts[p[0]]='A');sync();rebuild();};
+document.getElementById('allB').onclick=()=>{PARTS.forEach(p=>state.parts[p[0]]='B');sync();rebuild();};
+const spinBtn=document.getElementById('spin');
+spinBtn.onclick=()=>{controls.autoRotate=!controls.autoRotate;spinBtn.classList.toggle('on',controls.autoRotate);};
+document.getElementById('reset').onclick=()=>{camera.position.copy(CAM0);controls.target.copy(TGT0);};
+
+(async()=>{
+  try{
+    [srcA,srcB,weapons.weapon_a,weapons.weapon_b]=await Promise.all([
+      load('models/robot.glb'),load('models/robot_b.glb'),
+      load('models/weapon_a.glb'),load('models/weapon_b.glb')]);
+    rebuild();
+  }catch(e){
+    document.getElementById('status').textContent='模型載入失敗：'+e.message+'（請確認 models/ 內有 GLB）';
+  }
+})();
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+renderer.setAnimationLoop(()=>{ controls.update(); renderer.render(scene,camera); });
+</script></body></html>

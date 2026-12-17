@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,26 +38,44 @@ jobs:
           unzip -q /tmp/export_templates.tpz -d /tmp/export_templates
           cp /tmp/export_templates/templates/* ~/.local/share/godot/export_templates/4.7.2.stable/
 
-      - name: Install Blender (M9 GLB generation)
+      # apt 的 blender 版本太舊（約 4.0），改下載官方 4.5.16 LTS tarball
+      # （與本機驗證版本一致），並以官方 sha256 驗證完整性。
+      - name: Install Blender 4.5.16 (official tarball)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq blender
-          blender --version
+          sudo apt-get install -y -qq libx11-6 libxrender1 libxfixes3 libxkbcommon0 libxi6 libgl1 libegl1
+          curl -fL --retry 3 -o /tmp/blender.tar.xz https://download.blender.org/release/Blender4.5/blender-4.5.16-linux-x64.tar.xz
+          echo "23432b064977908beb1ab4b7f32f024e7331105c875c187dce002aff84b10c11  /tmp/blender.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/blender
+          tar -xJf /tmp/blender.tar.xz -C /tmp/blender --strip-components=1
+          echo "/tmp/blender" >> "$GITHUB_PATH"
+          /tmp/blender/blender --version
 
       - name: Generate GLB models (Blender PBR)
-        run: blender -b --factory-startup -P tools/blender/build_models.py
+        run: |
+          timeout 600 blender -b --factory-startup -P tools/blender/build_models.py
+          ls -lh assets/models/
 
       - name: Headless import
-        run: godot --headless --import
+        run: timeout 300 godot --headless --import
 
       - name: Smoke test
-        run: timeout 60 godot --headless --audio-driver Dummy --script res://tests/test_m9.gd
+        run: |
+          ls -lh assets/models/
+          timeout 120 godot --headless --audio-driver Dummy --script res://tests/test_m9.gd
 
       - name: Export Web
         run: |
           mkdir -p build/web
-          godot --headless --export-release Web build/web/index.html
+          timeout 600 godot --headless --export-release Web build/web/index.html
           ls -lh build/web/
+
+      - name: Copy Three.js viewer
+        run: |
+          mkdir -p build/web/three/models
+          cp three/index.html build/web/three/index.html
+          cp assets/models/robot.glb assets/models/robot_b.glb assets/models/weapon_a.glb assets/models/weapon_b.glb build/web/three/models/
+          ls -lh build/web/three/ build/web/three/models/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
