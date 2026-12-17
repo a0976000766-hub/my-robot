@@ -5,6 +5,7 @@ extends Node3D
 
 const MechSystem := preload("res://scripts/mech/mech_system.gd")
 const MechBuilder := preload("res://scripts/mech/mech_builder.gd")
+const Art := preload("res://scripts/visual/art_kit.gd")
 
 const ARENA_RADIUS := 26.0
 const MELEE_RANGE := 9.0
@@ -44,6 +45,7 @@ var _slam_telegraph := 0.0
 var _slam_ring: MeshInstance3D
 var _settled := false
 var _time := 0.0
+var _shake := 0.0
 
 func setup(data: Dictionary, on_persist: Callable, on_exit: Callable) -> void:
 	_data = data
@@ -130,6 +132,15 @@ func _build_arena() -> void:
 	_slam_ring.material_override = smat
 	_slam_ring.visible = false
 	add_child(_slam_ring)
+	# M8 競技場地面格線與後牆燈帶
+	var grid_mat := Art.glow_mat(Color(0.18, 0.6, 0.95), 1.2)
+	for i in range(-4, 5):
+		Art.box(self, Vector3(52, 0.03, 0.09), Vector3(0, 0.02, float(i) * 6.0), grid_mat)
+		Art.box(self, Vector3(0.09, 0.03, 52), Vector3(float(i) * 6.0, 0.02, 0), grid_mat)
+	Art.box(self, Vector3(64, 20, 0.8), Vector3(0, 9, -36), pillar_mat)
+	for i in range(-4, 5):
+		Art.box(self, Vector3(0.22, 18, 0.22), Vector3(float(i) * 7.0, 9, -35.4), grid_mat)
+	Art.box(self, Vector3(56, 0.3, 0.25), Vector3(0, 15.5, -35.4), Art.glow_mat(Color(1.0, 0.45, 0.18), 1.6))
 	_camera = Camera3D.new()
 	_camera.fov = 55.0
 	add_child(_camera)
@@ -344,6 +355,15 @@ func _process(delta: float) -> void:
 	if _state.is_empty() or not bool(_state.get("ok", false)):
 		return
 	_time += delta
+	_shake = maxf(0.0, _shake - delta * 1.8)
+	for mech_node in [_player, _boss]:
+		if is_instance_valid(mech_node):
+			var core := mech_node.find_child("CoreGlow", true, false) as MeshInstance3D
+			if core == null:
+				core = mech_node.find_child("WeakCore", true, false) as MeshInstance3D
+			if core:
+				var pulse := 1.0 + sin(_time * 4.0) * 0.13
+				core.scale = Vector3(pulse, pulse, 0.55)
 	_melee_cd = maxf(0.0, _melee_cd - delta)
 	_ranged_cd = maxf(0.0, _ranged_cd - delta)
 	_skill_cd = maxf(0.0, _skill_cd - delta)
@@ -393,6 +413,10 @@ func _boss_ai(delta: float) -> void:
 	if dist <= 8.5 and _boss_melee_cd <= 0.0:
 		_boss_melee_cd = 1.7 if phase >= 2 else 2.1
 		var r := MechSystem.boss_strike(_state, "melee", _dodge_time > 0.0)
+		Art.slash(self, _player.position + Vector3(0, 4.2, 0), Color(1.0, 0.3, 0.12), 4.6)
+		Art.burst(self, _player.position + Vector3(0, 4.2, 0), Color(1.0, 0.5, 0.2), 30, 9.0, 0.6)
+		Art.floater(self, _player.position + Vector3(0, 7.6, 0), "-" + str(int(r["damage"])), Color(1.0, 0.6, 0.4))
+		_shake = 0.4
 		_log("泰坦巨爪揮擊，造成 %d 傷害%s" % [int(r["damage"]),
 			"（閃避減傷）" if _dodge_time > 0.0 else ""])
 		_check_finish()
@@ -408,8 +432,13 @@ func _boss_ai(delta: float) -> void:
 			_slam_ring.position.z = _boss.position.z
 			if _slam_telegraph <= 0.0:
 				_slam_ring.visible = false
+				Art.shockwave(self, _boss.position + Vector3(0, 0.3, 0), Color(1.0, 0.45, 0.15), 10.5, 0.6)
+				Art.burst(self, _boss.position + Vector3(0, 1.0, 0), Color(0.9, 0.6, 0.35), 44, 11.0, 0.8, 0.2)
+				Art.flash(self, _boss.position + Vector3(0, 2.0, 0), Color(1.0, 0.5, 0.2), 2.2)
+				_shake = 0.65
 				if dist <= 9.5:
 					var r2 := MechSystem.boss_strike(_state, "slam", _dodge_time > 0.0)
+					Art.floater(self, _player.position + Vector3(0, 7.6, 0), "-" + str(int(r2["damage"])), Color(1.0, 0.6, 0.4))
 					_log("泰坦震擊命中，造成 %d 傷害" % int(r2["damage"]))
 					_check_finish()
 				else:
@@ -458,6 +487,21 @@ func _apply_player_strike(kind: String, label: String) -> void:
 		if kind == "skill":
 			_skill_cd = 0.0
 		return
+	var hit_pos := _boss.position + Vector3(0, 5.0, 0)
+	if kind == "melee":
+		Art.slash(self, hit_pos, Color(1.0, 0.62, 0.18), 4.8)
+	elif kind == "skill":
+		Art.slash(self, hit_pos, Color(0.35, 0.9, 1.0), 6.4, Vector3(40, 20, 30))
+		Art.slash(self, hit_pos, Color(1.0, 0.7, 0.25), 5.4, Vector3(80, -15, -60))
+		Art.shockwave(self, _boss.position + Vector3(0, 0.3, 0), Color(0.35, 0.85, 1.0), 8.0, 0.55)
+	Art.burst(self, hit_pos, Color(1.0, 0.75, 0.3), 36 if kind == "skill" else 26, 10.0, 0.65)
+	Art.flash(self, hit_pos, Color(1.0, 0.8, 0.4), 1.5 if kind == "skill" else 1.0)
+	Art.floater(self, _boss.position + Vector3(0, 8.6, 0), "-" + str(int(r["damage"])), Color(1.0, 0.88, 0.4))
+	_shake = 0.55 if kind == "skill" else 0.3
+	if bool(r["phase_changed"]):
+		Art.burst(self, hit_pos, Color(1.0, 0.25, 0.1), 60, 13.0, 0.9, 0.22)
+		Art.shockwave(self, _boss.position + Vector3(0, 0.3, 0), Color(1.0, 0.3, 0.12), 12.0, 0.7)
+		_shake = 0.8
 	_log("%s造成 %d 傷害%s" % [label, int(r["damage"]),
 		"・泰坦進入階段 2 狂暴！" if bool(r["phase_changed"]) else ""])
 	_check_finish()
@@ -481,6 +525,8 @@ func _player_dodge() -> void:
 		_dodge_dir = -forward # 無方向輸入時向後閃
 	_dodge_dir = _dodge_dir.normalized()
 	_dodge_time = 0.42
+	Art.burst(self, _player.position + Vector3(0, 2.6, 0), Color(0.35, 0.9, 1.0), 24, 6.5, 0.5)
+	Art.shockwave(self, _player.position + Vector3(0, 0.25, 0), Color(0.35, 0.85, 1.0), 3.6, 0.4)
 	_log("閃避！")
 
 func _spawn_projectile(from: Vector3, target: Node3D, from_boss: bool) -> void:
@@ -498,21 +544,30 @@ func _spawn_projectile(from: Vector3, target: Node3D, from_boss: bool) -> void:
 	node.material_override = mat
 	node.position = from
 	add_child(node)
+	Art.flash(self, from, color, 0.85)
+	Art.burst(self, from, color, 14, 5.0, 0.35, 0.11)
 	var aim := target.position + Vector3(0, 3.6, 0)
 	var vel := (aim - from).normalized() * (26.0 if from_boss else 34.0)
-	_projectiles.append({"node": node, "vel": vel, "from_boss": from_boss, "life": 2.5})
+	_projectiles.append({"node": node, "vel": vel, "from_boss": from_boss, "life": 2.5, "prev": from})
 
 func _update_projectiles(delta: float) -> void:
 	var remain: Array = []
 	for p in _projectiles:
 		var node: MeshInstance3D = p["node"]
+		p["prev"] = node.position
 		node.position += (p["vel"] as Vector3) * delta
+		Art.tracer(self, p["prev"], node.position,
+			Color(1.0, 0.4, 0.15) if bool(p["from_boss"]) else Color(0.35, 0.9, 1.0), 0.11, 0.14)
 		p["life"] = float(p["life"]) - delta
 		var target := _player if bool(p["from_boss"]) else _boss
 		var hit := node.position.distance_to(target.position + Vector3(0, 3.6, 0)) < 2.4
 		if hit:
 			if bool(p["from_boss"]):
 				var r := MechSystem.boss_strike(_state, "ranged", _dodge_time > 0.0)
+				Art.burst(self, node.position, Color(1.0, 0.55, 0.2), 28, 9.0, 0.6)
+				Art.flash(self, node.position, Color(1.0, 0.6, 0.25), 1.2)
+				Art.floater(self, _player.position + Vector3(0, 7.6, 0), "-" + str(int(r["damage"])), Color(1.0, 0.6, 0.4))
+				_shake = 0.35
 				_log("肩炮命中，造成 %d 傷害" % int(r["damage"]))
 			else:
 				_apply_player_strike("ranged", "磁軌炮")
@@ -532,6 +587,12 @@ func _check_finish() -> void:
 	_on_persist.call()
 	_result_label.text = ("勝利！要塞巨獸・泰坦已被擊破。\n" if bool(_state["victory"])
 		else "敗北，機甲嚴重受損撤回機庫。\n") + String(settled.get("message", ""))
+	var loser := _boss if bool(_state["victory"]) else _player
+	for i in 3:
+		Art.burst(self, loser.position + Vector3(randf_range(-1.6, 1.6), 3.0 + float(i) * 1.6, randf_range(-1.0, 1.0)),
+			Color(1.0, 0.6, 0.22), 46, 12.0, 0.95, 0.24)
+	Art.shockwave(self, loser.position + Vector3(0, 0.3, 0), Color(1.0, 0.65, 0.3), 13.0, 0.8)
+	_shake = 0.85
 	_result_panel.visible = true
 	_log("戰鬥結束")
 	_refresh_hud()
@@ -573,6 +634,8 @@ func _update_camera(delta: float) -> void:
 	_cam_yaw = lerp_angle(_cam_yaw, desired_yaw, clampf(delta * 2.2, 0.0, 1.0))
 	var back := Vector3(sin(_cam_yaw), 0, cos(_cam_yaw))
 	var cam_pos := _player.position + back * 15.5 + Vector3(0, 8.5, 0)
+	if _shake > 0.01:
+		cam_pos += Vector3(randf_range(-1, 1), randf_range(-0.7, 0.7), randf_range(-1, 1)) * _shake * 0.55
 	_camera.position = cam_pos
 	_camera.look_at(_player.position + Vector3(0, 3.8, 0)
 		- back * 4.0, Vector3.UP)

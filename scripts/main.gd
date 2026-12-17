@@ -14,6 +14,7 @@ const MockDungeonUI := preload("res://scripts/multiplayer/mock_dungeon_ui.gd")
 const MechHangar := preload("res://scripts/mech/mech_hangar.gd")
 const MechBattle := preload("res://scripts/mech/mech_battle.gd")
 const MechMockUI := preload("res://scripts/multiplayer/mech_mock_ui.gd")
+const Art := preload("res://scripts/visual/art_kit.gd")
 
 var _data: Dictionary
 var _input_layer := InputAbstraction.new()
@@ -36,6 +37,9 @@ var _inv_box: VBoxContainer
 var _equip_info: Label
 var _ui_layer: CanvasLayer
 var _mech_mode := false
+var _holo_rings: Array[Node3D] = []
+var _anim_time := 0.0
+var _gantry_lights: Array[OmniLight3D] = []
 
 func _ready() -> void:
 	_data = SaveSystem.load_data()
@@ -55,57 +59,135 @@ func _build_environment() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.03, 0.07)
+	env.background_color = Color(0.015, 0.025, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.65, 0.85)
-	env.ambient_light_energy = 0.7
+	env.ambient_light_color = Color(0.5, 0.62, 0.85)
+	env.ambient_light_energy = 0.72
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.09, 0.17)
+	env.fog_density = 0.012
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_energy = 1.1
+	sun.light_energy = 1.15
+	sun.shadow_enabled = true
 	add_child(sun)
 	var rim := OmniLight3D.new()
-	rim.position = Vector3(-4, 4, -4)
+	rim.position = Vector3(-4.5, 4.5, -4)
 	rim.light_color = Color(0.3, 0.7, 1.0)
-	rim.light_energy = 1.5
+	rim.light_energy = 1.6
+	rim.omni_range = 14.0
 	add_child(rim)
-	# 展示台
-	var platform := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 2.2
-	cyl.bottom_radius = 2.4
-	cyl.height = 0.25
-	platform.mesh = cyl
-	platform.position.y = -0.13
-	var pmat := StandardMaterial3D.new()
-	pmat.albedo_color = Color(0.12, 0.16, 0.24)
-	pmat.metallic = 0.7
-	pmat.roughness = 0.3
-	pmat.emission_enabled = true
-	pmat.emission = Color(0.1, 0.5, 0.9)
-	pmat.emission_energy_multiplier = 0.35
-	platform.material_override = pmat
-	add_child(platform)
+	var warm := OmniLight3D.new()
+	warm.position = Vector3(5, 3.2, 3.5)
+	warm.light_color = Color(1.0, 0.62, 0.3)
+	warm.light_energy = 0.85
+	warm.omni_range = 12.0
+	add_child(warm)
+	var dark := Art.mat(Color(0.09, 0.11, 0.18), 0.65, 0.42)
+	var panel := Art.mat(Color(0.13, 0.17, 0.27), 0.6, 0.38)
+	var glow := Art.glow_mat(Color(0.2, 0.75, 1.0), 1.9)
+	var accent := Art.glow_mat(Color(1.0, 0.6, 0.16), 1.5)
+	# 地面與發光格線
 	var floor_mi := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(40, 40)
+	plane.size = Vector2(56, 56)
 	floor_mi.mesh = plane
-	floor_mi.position.y = -0.26
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(0.05, 0.07, 0.12)
-	fmat.roughness = 0.9
-	floor_mi.material_override = fmat
+	floor_mi.position.y = -0.27
+	floor_mi.material_override = Art.mat(Color(0.045, 0.06, 0.11), 0.35, 0.75)
 	add_child(floor_mi)
+	for i in range(-4, 5):
+		Art.box(self, Vector3(30, 0.02, 0.07), Vector3(0, -0.25, float(i) * 3.2), glow)
+		Art.box(self, Vector3(0.07, 0.02, 30), Vector3(float(i) * 3.2, -0.25, 0), glow)
+	# 展示台：雙層台座 + 旋轉全息環
+	Art.cyl(self, 2.35, 2.6, 0.28, Vector3(0, -0.14, 0), panel)
+	Art.torus(self, 2.28, 2.48, Vector3(0, 0.02, 0), glow)
+	Art.cyl(self, 1.75, 1.95, 0.16, Vector3(0, 0.06, 0), dark)
+	for i in 3:
+		var ring := Node3D.new()
+		ring.name = "HoloRing"
+		ring.position = Vector3(0, 0.5 + float(i) * 1.35, 0)
+		add_child(ring)
+		Art.torus(ring, 2.55 - float(i) * 0.18, 2.68 - float(i) * 0.18,
+			Vector3.ZERO, glow if i != 1 else accent, Vector3(7 * (i - 1), 0, 5 * (1 - i)))
+		for j in 6:
+			var ang := TAU * float(j) / 6.0
+			Art.box(ring, Vector3(0.3, 0.07, 0.07),
+				Vector3(sin(ang) * 2.62, 0, cos(ang) * 2.62), accent, Vector3(0, rad_to_deg(ang), 0))
+		_holo_rings.append(ring)
+	# 後牆面板、立柱燈帶、維修吊架
+	Art.box(self, Vector3(30, 13, 0.6), Vector3(0, 5.6, -10.5), dark)
+	for i in range(-3, 4):
+		Art.box(self, Vector3(3.4, 9.5, 0.25), Vector3(float(i) * 4.1, 4.8, -10.1), panel)
+		Art.box(self, Vector3(0.14, 9.5, 0.14), Vector3(float(i) * 4.1 + 1.85, 4.8, -9.95), glow)
+		Art.box(self, Vector3(2.6, 0.16, 0.14), Vector3(float(i) * 4.1, 8.6, -9.95), accent)
+	for side in [-1.0, 1.0]:
+		Art.box(self, Vector3(0.7, 10.5, 0.7), Vector3(side * 5.4, 5.0, -4.6), panel)
+		Art.box(self, Vector3(0.16, 10.5, 0.16), Vector3(side * 5.0, 5.0, -4.25), glow)
+		Art.box(self, Vector3(3.6, 0.45, 0.55), Vector3(side * 3.8, 8.4, -4.6), dark, Vector3(0, 0, side * 7))
+		Art.cyl(self, 0.09, 0.09, 2.4, Vector3(side * 2.35, 7.15, -4.6), dark)
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(side * 2.35, 5.9, -4.2)
+		lamp.light_color = Color(0.55, 0.85, 1.0)
+		lamp.light_energy = 1.1
+		lamp.omni_range = 8.0
+		add_child(lamp)
+		_gantry_lights.append(lamp)
+		Art.sphere(self, 0.2, Vector3(side * 2.35, 5.95, -4.6), glow, Vector3.ONE, "GantryLamp")
+		# 側邊貨櫃與能量罐
+		Art.box(self, Vector3(2.4, 1.5, 1.4), Vector3(side * 7.2, 0.5, -1.5), panel, Vector3(0, side * 14, 0))
+		Art.box(self, Vector3(2.45, 0.16, 1.45), Vector3(side * 7.2, 1.3, -1.5), accent, Vector3(0, side * 14, 0))
+		Art.cyl(self, 0.55, 0.62, 2.3, Vector3(side * 8.1, 0.9, -4.2), dark)
+		Art.torus(self, 0.58, 0.7, Vector3(side * 8.1, 1.7, -4.2), glow)
+	# 漂浮微塵
+	var dust := CPUParticles3D.new()
+	dust.name = "HangarDust"
+	dust.amount = 70
+	dust.lifetime = 6.0
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(8, 4, 6)
+	dust.direction = Vector3(0, 1, 0)
+	dust.spread = 35.0
+	dust.initial_velocity_min = 0.12
+	dust.initial_velocity_max = 0.4
+	dust.gravity = Vector3.ZERO
+	dust.scale_amount_min = 0.025
+	dust.scale_amount_max = 0.07
+	var dust_mesh := SphereMesh.new()
+	dust_mesh.radius = 0.5
+	dust_mesh.height = 1.0
+	dust_mesh.material = Art.glow_mat(Color(0.55, 0.85, 1.0), 1.4)
+	dust.mesh = dust_mesh
+	dust.position = Vector3(0, 2.6, -2)
+	add_child(dust)
 	_camera = Camera3D.new()
 	_camera.fov = 50.0
 	add_child(_camera)
+
+## M8 待機演出：機器人呼吸浮動、核心脈動、全息環旋轉、吊架燈呼吸。
+func _process(delta: float) -> void:
+	_anim_time += delta
+	if is_instance_valid(_robot):
+		_robot.position.y = 0.14 + sin(_anim_time * 1.7) * 0.045
+		_robot.rotation.y = sin(_anim_time * 0.35) * 0.1
+		var core := _robot.find_child("CoreGlow", true, false) as MeshInstance3D
+		if core:
+			var pulse := 1.0 + sin(_anim_time * 3.2) * 0.14
+			core.scale = Vector3(pulse, pulse, 0.55)
+		var antenna := _robot.find_child("AntennaLight", true, false) as MeshInstance3D
+		if antenna:
+			antenna.visible = fmod(_anim_time, 1.6) < 1.15
+	for i in _holo_rings.size():
+		_holo_rings[i].rotation.y += delta * (0.35 if i % 2 == 0 else -0.25)
+	for i in _gantry_lights.size():
+		_gantry_lights[i].light_energy = 1.0 + sin(_anim_time * 2.0 + float(i) * PI) * 0.25
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	_ui_layer = layer
 	add_child(layer)
-	var title := _label(layer, "我的機器人 My Robot — 基地機庫（M7）", 30, Vector2(24, 16))
+	var title := _label(layer, "我的機器人 My Robot — 基地機庫（M8 美術升級）", 30, Vector2(24, 16))
 	title.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
 	_label(layer, "拖曳旋轉・滾輪/雙指縮放・方向鍵也可操作", 18, Vector2(24, 58))
 	# 機器人名稱 + 存檔

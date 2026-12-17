@@ -5,6 +5,7 @@ extends Node3D
 const MechSystem := preload("res://scripts/mech/mech_system.gd")
 const MechBuilder := preload("res://scripts/mech/mech_builder.gd")
 const Workshop := preload("res://scripts/workshop/workshop_system.gd")
+const Art := preload("res://scripts/visual/art_kit.gd")
 
 var _data: Dictionary
 var _on_persist: Callable
@@ -92,6 +93,25 @@ func _build_environment() -> void:
 		pillar.position = Vector3(-1.6 + sin(ang) * 7.5, 5.1, cos(ang) * 7.5)
 		pillar.material_override = pillar_mat
 		add_child(pillar)
+	# M8：全息環、地面格線、後牆與吊架燈
+	var glow := Art.glow_mat(Color(0.2, 0.75, 1.0), 1.9)
+	var accent := Art.glow_mat(Color(1.0, 0.6, 0.16), 1.5)
+	Art.torus(self, 4.15, 4.42, Vector3(-1.6, 0.05, 0), glow)
+	for i in 3:
+		Art.torus(self, 4.7 - float(i) * 0.3, 4.84 - float(i) * 0.3,
+			Vector3(-1.6, 1.2 + float(i) * 2.6, 0), glow if i != 1 else accent,
+			Vector3(6 * (i - 1), 0, 4 * (1 - i)), "HoloRing")
+	for i in range(-4, 5):
+		Art.box(self, Vector3(40, 0.03, 0.09), Vector3(0, -0.34, float(i) * 4.0), glow)
+		Art.box(self, Vector3(0.09, 0.03, 40), Vector3(float(i) * 4.0, -0.34, 0), glow)
+	Art.box(self, Vector3(38, 17, 0.7), Vector3(0, 7.5, -14), pillar_mat)
+	for i in range(-4, 5):
+		Art.box(self, Vector3(0.18, 15, 0.18), Vector3(float(i) * 4.4, 7.5, -13.55), glow)
+	Art.box(self, Vector3(34, 0.28, 0.22), Vector3(0, 13.8, -13.55), accent)
+	for side in [-1.0, 1.0]:
+		Art.box(self, Vector3(0.65, 13, 0.65), Vector3(-1.6 + side * 6.4, 6.2, -5.2), pillar_mat)
+		Art.box(self, Vector3(4.4, 0.5, 0.6), Vector3(-1.6 + side * 4.4, 11.4, -5.2), pillar_mat, Vector3(0, 0, side * 6))
+		Art.sphere(self, 0.26, Vector3(-1.6 + side * 2.6, 10.4, -5.2), glow, Vector3.ONE, "GantryLamp")
 	_camera = Camera3D.new()
 	_camera.fov = 50.0
 	add_child(_camera)
@@ -101,7 +121,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var title := Label.new()
-	title.text = "巨型機甲專用機庫（M6・LOCAL）"
+	title.text = "巨型機甲專用機庫（M8 美術升級・LOCAL）"
 	title.position = Vector2(24, 16)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.add_theme_font_size_override("font_size", 30)

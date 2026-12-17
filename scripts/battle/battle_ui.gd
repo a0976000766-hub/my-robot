@@ -3,6 +3,7 @@ extends CanvasLayer
 ## LOCAL 單機（AI 隊友為本機 AI，不冒充多人連線）。
 
 const Battle := preload("res://scripts/battle/battle_system.gd")
+const BattleStage := preload("res://scripts/battle/battle_stage3d.gd")
 
 var _data: Dictionary
 var _on_persist: Callable
@@ -16,35 +17,36 @@ var _log_label: Label
 var _units_box: VBoxContainer
 var _actions_box: HBoxContainer
 var _title: Label
+var _stage: Node3D
 
 func setup(data: Dictionary, on_persist: Callable) -> void:
 	_data = data
 	_on_persist = on_persist
 	var dim := ColorRect.new()
-	dim.color = Color(0.01, 0.02, 0.05, 0.92)
+	dim.color = Color(0.01, 0.02, 0.05, 0.22)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	_root = PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.08, 0.14, 1.0)
+	style.bg_color = Color(0.05, 0.08, 0.14, 0.84)
 	style.border_color = Color(0.25, 0.6, 0.95)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(10)
 	style.set_content_margin_all(18)
 	_root.add_theme_stylebox_override("panel", style)
-	_root.set_anchors_preset(Control.PRESET_CENTER)
-	_root.offset_left = -460
-	_root.offset_right = 460
-	_root.offset_top = -320
-	_root.offset_bottom = 320
+	_root.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_root.offset_left = -440
+	_root.offset_right = 440
+	_root.offset_top = -348
+	_root.offset_bottom = -10
 	add_child(_root)
 	var scroll := ScrollContainer.new()
 	_root.add_child(scroll)
 	_box = VBoxContainer.new()
-	_box.custom_minimum_size = Vector2(892, 0)
+	_box.custom_minimum_size = Vector2(842, 0)
 	_box.add_theme_constant_override("separation", 8)
 	scroll.add_child(_box)
-	_title = _label(_box, "策略戰鬥（M3・LOCAL 單機）", 28)
+	_title = _label(_box, "策略戰鬥（M8 3D演出・LOCAL 單機）", 28)
 	_units_box = VBoxContainer.new()
 	_units_box.add_theme_constant_override("separation", 4)
 	_box.add_child(_units_box)
@@ -79,8 +81,11 @@ func _clear(box: Container) -> void:
 		child.queue_free()
 
 func _show_setup() -> void:
+	if is_instance_valid(_stage):
+		_stage.queue_free()
+		_stage = null
 	_state = {}
-	_title.text = "策略戰鬥（M3・LOCAL 單機，AI 隊友非多人連線）"
+	_title.text = "策略戰鬥（M8 3D演出・LOCAL 單機，AI 隊友非多人連線）"
 	_clear(_units_box)
 	_clear(_actions_box)
 	Battle.ensure_battle_state(_data)
@@ -113,6 +118,17 @@ func _start() -> void:
 		_log_label.text = String(_state.get("message", "無法開始"))
 		return
 	Battle.run_ai_turns(_state)
+	_stage = BattleStage.new()
+	get_parent().add_child(_stage)
+	_stage.setup(_state)
+	var hangar_robot := get_parent().get_node_or_null("Robot")
+	if hangar_robot:
+		hangar_robot.visible = false
+	var main_ui = get_parent().get("_ui_layer")
+	if main_ui is CanvasLayer:
+		(main_ui as CanvasLayer).visible = false
+	for ring in get_parent().get("_holo_rings"):
+		(ring as Node3D).visible = false
 	_refresh_battle()
 
 func _unit_text(u: Dictionary) -> String:
@@ -126,6 +142,8 @@ func _unit_text(u: Dictionary) -> String:
 	return text
 
 func _refresh_battle() -> void:
+	if is_instance_valid(_stage):
+		_stage.sync_state(_state)
 	_clear(_units_box)
 	_clear(_actions_box)
 	if _state.is_empty():
@@ -189,12 +207,49 @@ func _act_skill(skill_id: String, cur: Dictionary) -> void:
 	_act({"type": "skill", "skill_id": skill_id, "target_id": target})
 
 func _act(action: Dictionary) -> void:
+	var actor := Battle.current_unit(_state)
+	var hp_before := {}
+	for u in _state["units"]:
+		hp_before[String(u["id"])] = int(u["hp"])
 	var result := Battle.player_action(_state, action)
 	if not result["ok"]:
 		_log_label.text = String(result["message"]) + "\n" + _log_label.text
 		return
 	Battle.advance_after_player(_state)
+	if is_instance_valid(_stage) and not actor.is_empty():
+		var target_id := String(action.get("target_id", ""))
+		if target_id == "":
+			target_id = _selected_target
+		var kind := "attack"
+		if String(action.get("type", "")) == "skill":
+			var target_kind := String(Battle.SKILLS[String(action["skill_id"])]["target"])
+			if target_kind == "ally":
+				kind = "heal"
+			elif target_kind == "self":
+				kind = "shield"
+		var after := Battle.unit_by_id(_state, target_id)
+		var diff := 0
+		if not after.is_empty() and hp_before.has(target_id):
+			diff = absi(int(hp_before[target_id]) - int(after["hp"]))
+		_stage.play_attack(String(actor["id"]), target_id, diff, kind)
 	_refresh_battle()
+
+func _exit_tree() -> void:
+	if is_instance_valid(_stage):
+		_stage.queue_free()
+	var parent := get_parent()
+	if parent:
+		var hangar_robot := parent.get_node_or_null("Robot")
+		if hangar_robot:
+			hangar_robot.visible = true
+		var main_ui = parent.get("_ui_layer")
+		if main_ui is CanvasLayer:
+			(main_ui as CanvasLayer).visible = true
+		for ring in parent.get("_holo_rings"):
+			(ring as Node3D).visible = true
+		var cam = parent.get("_camera")
+		if cam is Camera3D:
+			(cam as Camera3D).current = true
 
 func _show_settlement() -> void:
 	var result := Battle.settle(_data, _state)

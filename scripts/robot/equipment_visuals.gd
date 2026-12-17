@@ -1,9 +1,10 @@
 extends RefCounted
-## M2 裝備 3D 外觀同步：依已裝備資料在七核心掛載點程序化生成裝備模型。
+## M8 裝備 3D 外觀升級（分層細節/線圈/火焰/徽記）：M2 同步機制：依已裝備資料在七核心掛載點程序化生成裝備模型。
 ## 擴充邏輯層裝備（shape=none）無實體模型；稀有度以發光邊條呈現，史詩以上更明顯。
 
 const Catalog := preload("res://scripts/data/equipment_catalog.gd")
 const EquipSystem := preload("res://scripts/data/equipment_system.gd")
+const Art := preload("res://scripts/visual/art_kit.gd")
 
 const NODE_PREFIX := "Equip_"
 
@@ -103,7 +104,45 @@ static func _build_visual(slot: Dictionary, def: Dictionary) -> Node3D:
 					_add(root, _sphere(0.055), Vector3(dx, dy, 0.46), trim)
 		_:
 			_add(root, _box(Vector3(0.3, 0.3, 0.3)), Vector3.ZERO, body)
+	_add_details(root, String(def["shape"]), body, trim, dark)
 	return root
+
+## M8 細節層：依造型補線圈、鏡頭、徽記、火焰與刻線。
+static func _add_details(root: Node3D, shape: String, body: Material, trim: Material, dark: Material) -> void:
+	match shape:
+		"sensor":
+			Art.cyl(root, 0.09, 0.11, 0.1, Vector3(-0.08, 0, 0.18), trim, Vector3(90, 0, 0))
+			Art.box(root, Vector3(0.3, 0.04, 0.2), Vector3(0, 0.12, 0), dark)
+		"plate", "plate_big":
+			Art.box(root, Vector3(0.07, 0.34, 0.04), Vector3(0, -0.05, 0.09), trim)
+			Art.box(root, Vector3(0.24, 0.07, 0.04), Vector3(0, 0.05, 0.09), trim)
+		"core":
+			Art.torus(root, 0.3, 0.36, Vector3(0, 0, 0.04), trim, Vector3(90, 0, 0))
+			for i in 4:
+				var ang := TAU * float(i) / 4.0
+				Art.box(root, Vector3(0.07, 0.16, 0.05), Vector3(sin(ang) * 0.34, cos(ang) * 0.34, 0.02), dark, Vector3(0, 0, -rad_to_deg(ang)))
+		"rifle":
+			for i in 3:
+				Art.torus(root, 0.07, 0.11, Vector3(0, 0.04, 0.62 + float(i) * 0.2), trim, Vector3(90, 0, 0))
+			Art.box(root, Vector3(0.06, 0.16, 0.22), Vector3(0, 0.22, 0.05), dark) # 瞄準鏡座
+			Art.cyl(root, 0.045, 0.045, 0.2, Vector3(0, 0.3, 0.05), trim, Vector3(90, 0, 0))
+		"cannon":
+			for i in 3:
+				Art.torus(root, 0.16, 0.23, Vector3(0, 0.05, 0.55 + float(i) * 0.3), trim, Vector3(90, 0, 0))
+			Art.box(root, Vector3(0.4, 0.12, 0.5), Vector3(0, -0.24, 0), dark)
+		"shield":
+			Art.box(root, Vector3(0.05, 0.8, 0.14), Vector3(-0.09, 0, 0), trim)
+			Art.box(root, Vector3(0.05, 0.14, 0.55), Vector3(-0.09, 0.18, 0), trim)
+			Art.cyl(root, 0.16, 0.16, 0.06, Vector3(-0.1, 0.18, 0), dark, Vector3(0, 0, 90))
+		"booster":
+			Art.cyl(root, 0.015, 0.13, 0.5, Vector3(0, -0.85, 0), trim, Vector3.ZERO, "BoosterFlame")
+			Art.torus(root, 0.17, 0.22, Vector3(0, 0.18, 0), trim)
+		"module":
+			Art.box(root, Vector3(0.4, 0.05, 0.05), Vector3(0, -0.08, -0.2), trim)
+			Art.sphere(root, 0.06, Vector3(0.24, 0.2, -0.1), trim)
+		"missile_pod":
+			Art.box(root, Vector3(0.5, 0.08, 0.8), Vector3(0, 0.27, 0), dark)
+			Art.box(root, Vector3(0.08, 0.5, 0.08), Vector3(0, 0, 0.42), trim)
 
 static func _add(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
