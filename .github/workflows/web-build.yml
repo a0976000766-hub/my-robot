@@ -70,6 +70,13 @@ jobs:
           timeout 600 godot --headless --export-release Web build/web/index.html
           ls -lh build/web/
 
+      - name: Copy Three.js viewer
+        run: |
+          mkdir -p build/web/three/models
+          cp three/index.html build/web/three/index.html
+          cp assets/models/robot.glb assets/models/robot_b.glb assets/models/weapon_a.glb assets/models/weapon_b.glb build/web/three/models/
+          ls -lh build/web/three/ build/web/three/models/
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
