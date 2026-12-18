@@ -57,3 +57,9 @@ Blender 程序化建模 tools/blender/build_models.py：機器人/巨型機甲/B
 七部位依 Mount_* 逐一 A/B 混搭、右手武器/第17肩掛替換、裝甲換色、
 OrbitControls 旋轉縮放平移。workflow 新增複製步驟部署至 Pages 子路徑 /three/，
 需使用者貼新版 workflow 後生效。展示頁不含遊戲數值/存檔/多人。
+
+## M15 Tripo C型外觀測試（2026-12-18）
+- Tripo H2.5 免費生成原創機器人（449,868面/27.1MB/4K貼圖），Blender 檢查後減面至 17,994 面、貼圖縮至 1024、依空間區域拆七部位（頭/軀幹/左右臂/左右腿/背包）並建立與 A/B 一致的 Mount_* 掛載點，縮放至展示高度 3.6。
+- 處理後 GLB 1.58MB 以 base64 文字（assets/models/robot_c.b64）隨包出貨，Godot 執行期 GLTFDocument 解碼載入（export include_filter="*.b64"），免 CI 生成、免改 workflow。外型切換循環 A→B→C，C 型標示「Tripo測試（免費非商用）」。
+- 授權警告：Tripo 免費版模型公開、非商用，僅造型測試；正式上架前必須移除或取得授權。C 型換色/高亮不套用（保留 Tripo 貼圖原色），裝備掛載同步保留。
+- 測試 test_m15 22 PASS，M1-M13 回歸 fail=0，字型四步（含部署版複查）。

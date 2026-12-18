@@ -207,7 +207,7 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	_ui_layer = layer
 	add_child(layer)
-	var title := _label(layer, "我的機器人 My Robot — 基地機庫工坊（M13 正式美術）", 30, Vector2(24, 16))
+	var title := _label(layer, "我的機器人 My Robot — 基地機庫工坊（M15 Tripo C型測試）", 30, Vector2(24, 16))
 	title.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
 	_label(layer, "拖曳旋轉・滾輪/雙指縮放・方向鍵也可操作", 18, Vector2(24, 58))
 	# 機器人名稱 + 存檔
@@ -340,7 +340,7 @@ func _on_toggle_variant() -> void:
 	var colors := {}
 	for pid in SaveSystem.PART_IDS:
 		colors[pid] = _builder.get_part_color(pid)
-	var next := 1 - _builder.variant
+	var next := (_builder.variant + 1) % 3
 	remove_child(_robot)
 	_robot.free()
 	_robot = _builder.build(next)

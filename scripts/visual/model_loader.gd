@@ -48,3 +48,28 @@ static func _unique_materials(node: Node3D) -> void:
 					dup.albedo_color = MATERIAL_COLORS[dup.resource_name]
 				seen[mat] = dup
 			mesh_instance.set_surface_override_material(s, seen[mat])
+
+## M15 Tripo C型：base64 文字檔執行期解碼為 GLB 載入
+## （二進位 GLB 無法推送 repo、CI 無 Tripo 原始檔，故以 .b64 隨包出貨，
+##  export_presets include_filter="*.b64"；免費非商用，僅造型測試）
+static func load_b64_model(path: String) -> Node3D:
+	if not FileAccess.file_exists(path):
+		return null
+	var text := FileAccess.get_file_as_string(path).replace("\n", "").replace("\r", "")
+	var bytes := Marshalls.base64_to_raw(text)
+	if bytes.is_empty():
+		return null
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(bytes, "", state) != OK:
+		return null
+	var node := doc.generate_scene(state) as Node3D
+	if node == null:
+		return null
+	if node.get_child_count() == 1 and node.get_child(0) is Node3D:
+		var inner := node.get_child(0) as Node3D
+		node.remove_child(inner)
+		node.free()
+		node = inner
+	_unique_materials(node)
+	return node

@@ -4,8 +4,9 @@ extends RefCounted
 
 const Art := preload("res://scripts/visual/art_kit.gd")
 const ModelLoader := preload("res://scripts/visual/model_loader.gd")
-const MODEL_PATHS := ["res://assets/models/robot.glb", "res://assets/models/robot_b.glb"]
-const VARIANT_NAMES := ["A型", "B型"]
+const MODEL_PATHS := ["res://assets/models/robot.glb", "res://assets/models/robot_b.glb",
+	"res://assets/models/robot_c.b64"]
+const VARIANT_NAMES := ["A型", "B型", "C型 Tripo測試（免費非商用）"]
 
 const PART_NAMES := {
 	"head": "頭部", "torso": "軀幹", "arm_l": "左臂", "arm_r": "右臂",
@@ -30,14 +31,15 @@ var _glow := Art.glow_mat(Color(0.25, 0.9, 1.0), 2.4)
 var _accent := Art.glow_mat(Color(1.0, 0.62, 0.15), 1.6)
 
 var using_glb := false
+var _colors: Dictionary = {}
 
 var variant := 0
 
 func build(p_variant: int = 0) -> Node3D:
-	variant = clampi(p_variant, 0, 1)
+	variant = clampi(p_variant, 0, 2)
 	mounts.clear()
 	_materials.clear()
-	var glb := ModelLoader.load_model(MODEL_PATHS[variant])
+	var glb: Node3D = ModelLoader.load_b64_model(MODEL_PATHS[variant]) if MODEL_PATHS[variant].ends_with(".b64") else ModelLoader.load_model(MODEL_PATHS[variant])
 	if glb != null:
 		using_glb = true
 		glb.name = "Robot"
@@ -49,7 +51,7 @@ func build(p_variant: int = 0) -> Node3D:
 				for s in mesh_instance.mesh.get_surface_count():
 					var mat := mesh_instance.get_surface_override_material(s) as StandardMaterial3D
 					if mat != null and mat.resource_name == "armor_" + pid:
-						mat.albedo_color = DEFAULT_COLORS[pid]
+						mat.albedo_color = _colors.get(pid, DEFAULT_COLORS[pid])
 						_materials[pid] = mat
 		return glb
 	using_glb = false
@@ -65,13 +67,14 @@ func build(p_variant: int = 0) -> Node3D:
 	return root
 
 func set_part_color(part_id: String, color: Color) -> void:
+	_colors[part_id] = color
 	if _materials.has(part_id):
 		(_materials[part_id] as StandardMaterial3D).albedo_color = color
 
 func get_part_color(part_id: String) -> Color:
 	if _materials.has(part_id):
 		return (_materials[part_id] as StandardMaterial3D).albedo_color
-	return Color.WHITE
+	return _colors.get(part_id, DEFAULT_COLORS.get(part_id, Color.WHITE))
 
 func highlight(part_id: String) -> void:
 	for pid in _materials:
