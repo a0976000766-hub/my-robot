@@ -1,61 +1,94 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { CorePart, Variant } from './types';
 
-/** 七個獨立核心部位白模：軀幹為父節點，頭/雙臂/雙腿/背包掛載其下。 */
+/**
+ * M2 七部位外觀同步：依已裝備核心部位的 A/B/C 型號組裝 GLB。
+ * A/B 型與武器 GLB 由 CI 複製到 models/；C 型（Tripo 免費非商用測試模型）
+ * 以 robot_c.b64 內嵌解碼。載入失敗時退回白模並標示，不假裝載入成功。
+ */
+const PART_NODE: Record<CorePart, string> = {
+  head: 'head', torso: 'torso', armL: 'arm_l', armR: 'arm_r', legL: 'leg_l', legR: 'leg_r', backpack: 'backpack',
+};
+
+const loader = new GLTFLoader();
+const loadGlb = (url: string) => new Promise<THREE.Group>((res, rej) =>
+  loader.load(url, (g) => res(g.scene), undefined, rej));
+async function loadC(): Promise<THREE.Group> {
+  const text = await (await fetch('models/robot_c.b64')).text();
+  const bin = atob(text.replace(/\s/g, ''));
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Promise((res, rej) => loader.parse(buf.buffer, '', (g) => res(g.scene), rej));
+}
+
+let cache: Promise<Record<string, THREE.Group | null>> | null = null;
+function loadModels() {
+  cache ??= (async () => {
+    const entries: [string, Promise<THREE.Group>][] = [
+      ['A', loadGlb('models/robot.glb?v=m2')],
+      ['B', loadGlb('models/robot_b.glb?v=m2')],
+      ['C', loadC()],
+      ['weapon_a', loadGlb('models/weapon_a.glb?v=m2')],
+      ['weapon_b', loadGlb('models/weapon_b.glb?v=m2')],
+    ];
+    const out: Record<string, THREE.Group | null> = {};
+    const settled = await Promise.allSettled(entries.map((e) => e[1]));
+    settled.forEach((r, i) => { out[entries[i][0]] = r.status === 'fulfilled' ? r.value : null; });
+    return out;
+  })();
+  return cache;
+}
+
+/** C 型 Mount_* 為空掛點，實際網格在 Part_* 兄弟節點（M17 根因）。 */
+function mountOf(src: THREE.Group | null, part: string): THREE.Object3D | null {
+  if (!src) return null;
+  let mount: THREE.Object3D | null = null;
+  let partNode: THREE.Object3D | null = null;
+  src.traverse((o) => {
+    if (o.name === `Mount_${part}`) mount = o;
+    if (o.name === `Part_${part}`) partNode = o;
+  });
+  let hasMesh = false;
+  const m = mount as THREE.Object3D | null;
+  m?.traverse((o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh) hasMesh = true; });
+  return hasMesh ? mount : (partNode ?? mount);
+}
+
 export function buildWhiteModel(): THREE.Group {
   const mat = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 0.55, metalness: 0.25 });
   const accent = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.4, metalness: 0.3 });
   const box = (w: number, h: number, d: number, m = mat) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-
-  const torso = new THREE.Group(); torso.name = 'torso';
-  const chest = box(1.15, 1.25, 0.68); chest.position.y = 2.15; torso.add(chest);
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.08, 24),
-    new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 1.4 }));
-  core.rotation.x = Math.PI / 2; core.position.set(0, 2.3, 0.37); torso.add(core);
-  const pelvis = box(0.85, 0.42, 0.55); pelvis.position.y = 1.38; torso.add(pelvis);
-
-  const head = new THREE.Group(); head.name = 'head';
-  const helmet = box(0.52, 0.5, 0.52); helmet.position.y = 3.12; head.add(helmet);
-  const visor = box(0.42, 0.1, 0.04, accent); visor.position.set(0, 3.16, 0.27); head.add(visor);
-  const finL = box(0.05, 0.42, 0.05, accent); finL.position.set(-0.2, 3.55, 0); finL.rotation.z = 0.5; head.add(finL);
-  const finR = finL.clone(); finR.position.x = 0.2; finR.rotation.z = -0.5; head.add(finR);
-  torso.add(head);
-
-  const makeArm = (side: 1 | -1, name: string) => {
-    const arm = new THREE.Group(); arm.name = name;
-    const shoulder = box(0.55, 0.42, 0.62, accent); shoulder.position.set(side * 0.92, 2.62, 0); arm.add(shoulder);
-    const upper = box(0.3, 0.62, 0.34); upper.position.set(side * 0.95, 2.05, 0); arm.add(upper);
-    const fore = box(0.38, 0.68, 0.44); fore.position.set(side * 0.98, 1.38, 0); arm.add(fore);
-    const hand = box(0.26, 0.3, 0.3); hand.position.set(side * 0.98, 0.92, 0); arm.add(hand);
-    torso.add(arm);
-  };
-  makeArm(-1, 'armL'); makeArm(1, 'armR');
-
-  const makeLeg = (side: 1 | -1, name: string) => {
-    const leg = new THREE.Group(); leg.name = name;
-    const thigh = box(0.4, 0.66, 0.46); thigh.position.set(side * 0.3, 0.95, 0); leg.add(thigh);
-    const shin = box(0.46, 0.62, 0.54, accent); shin.position.set(side * 0.3, 0.38, 0.02); leg.add(shin);
-    const foot = box(0.42, 0.16, 0.78); foot.position.set(side * 0.3, 0.08, 0.12); leg.add(foot);
-    torso.add(leg);
-  };
-  makeLeg(-1, 'legL'); makeLeg(1, 'legR');
-
-  const backpack = new THREE.Group(); backpack.name = 'backpack';
-  const pack = box(0.95, 1.05, 0.42); pack.position.set(0, 2.25, -0.58); backpack.add(pack);
+  const robot = new THREE.Group(); robot.name = 'robot-white';
+  const chest = box(1.15, 1.25, 0.68); chest.position.y = 2.15; robot.add(chest);
+  const helmet = box(0.52, 0.5, 0.52); helmet.position.y = 3.12; robot.add(helmet);
   for (const s of [-1, 1]) {
-    const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.5, 16), accent);
-    thruster.position.set(s * 0.3, 1.62, -0.62); backpack.add(thruster);
+    const shoulder = box(0.55, 0.42, 0.62, accent); shoulder.position.set(s * 0.92, 2.62, 0); robot.add(shoulder);
+    const arm = box(0.38, 1.3, 0.44); arm.position.set(s * 0.98, 1.7, 0); robot.add(arm);
+    const leg = box(0.46, 1.28, 0.54, accent); leg.position.set(s * 0.3, 0.68, 0); robot.add(leg);
   }
-  torso.add(backpack);
-
-  const robot = new THREE.Group(); robot.name = 'robot';
-  robot.add(torso);
+  const pack = box(0.95, 1.05, 0.42); pack.position.set(0, 2.25, -0.58); robot.add(pack);
   return robot;
 }
 
-export default function ThreeScene({ cameraDistance, cameraHeight }: { cameraDistance: number; cameraHeight: number }) {
+export interface SceneProps {
+  cameraDistance: number;
+  cameraHeight: number;
+  variants: Record<CorePart, Variant>;
+  weaponR: 'weapon_a' | 'weapon_b' | null;
+  shoulder: 'weapon_a' | 'weapon_b' | null;
+}
+
+export default function ThreeScene({ cameraDistance, cameraHeight, variants, weaponR, shoulder }: SceneProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const stateRef = useRef({ variants, weaponR, shoulder });
+  stateRef.current = { variants, weaponR, shoulder };
+  const rebuildRef = useRef<() => void>(() => {});
+
+  useEffect(() => { rebuildRef.current(); }, [variants, weaponR, shoulder]);
+
   useEffect(() => {
     const el = ref.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -64,16 +97,14 @@ export default function ThreeScene({ cameraDistance, cameraHeight }: { cameraDis
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1220);
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-    camera.position.set(cameraDistance * 0.55, cameraHeight, cameraDistance * 0.85);
+    camera.position.set(cameraDistance * 0.45, cameraHeight, cameraDistance * 0.9);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0, 1.8, 0);
     controls.enableDamping = true;
     controls.minDistance = 4; controls.maxDistance = 20;
-
-    scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x1a2436, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(5, 8, 6); scene.add(key);
+    scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x1a2436, 1.15));
+    const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(5, 8, 6); scene.add(key);
     const rim = new THREE.DirectionalLight(0x60a5fa, 1.0); rim.position.set(-6, 4, -6); scene.add(rim);
-
     const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 48),
       new THREE.MeshStandardMaterial({ color: 0x16233a, roughness: 0.8 }));
     floor.rotation.x = -Math.PI / 2; scene.add(floor);
@@ -81,10 +112,36 @@ export default function ThreeScene({ cameraDistance, cameraHeight }: { cameraDis
       new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0e7490, emissiveIntensity: 1.2 }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; scene.add(ring);
 
-    const robot = buildWhiteModel();
-    scene.add(robot);
-    (window as unknown as { __m1Parts?: string[] }).__m1Parts =
-      ['head', 'torso', 'armL', 'armR', 'legL', 'legR', 'backpack'].filter((n) => robot.getObjectByName(n));
+    let robot: THREE.Group | null = null;
+    let disposed = false;
+    const rebuild = async () => {
+      const models = await loadModels();
+      if (disposed) return;
+      const { variants: v, weaponR: wr, shoulder: sh } = stateRef.current;
+      const g = new THREE.Group();
+      const loaded: string[] = [];
+      (Object.keys(PART_NODE) as CorePart[]).forEach((part) => {
+        const node = mountOf(models[v[part]], PART_NODE[part]);
+        if (node) { g.add(node.clone(true)); loaded.push(`${part}:${v[part]}`); }
+      });
+      if (loaded.length === 0) g.add(buildWhiteModel());
+      if (wr && models[wr]) {
+        const w = models[wr]!.clone(true);
+        w.position.set(1.12, 1.05, 0.35); w.rotation.x = 0.12; g.add(w);
+      }
+      if (sh && models[sh]) {
+        const w = models[sh]!.clone(true);
+        w.position.set(-0.95, 3.15, -0.15); w.scale.setScalar(0.8); g.add(w);
+      }
+      if (robot) scene.remove(robot);
+      robot = g;
+      scene.add(robot);
+      const w = window as unknown as { __m2Parts?: string[]; __m2Models?: Record<string, boolean> };
+      w.__m2Parts = loaded;
+      w.__m2Models = Object.fromEntries(Object.entries(models).map(([k, val]) => [k, !!val]));
+    };
+    rebuildRef.current = () => { void rebuild(); };
+    void rebuild();
 
     const resize = () => {
       const w = el.clientWidth || 320, h = el.clientHeight || 360;
@@ -95,7 +152,12 @@ export default function ThreeScene({ cameraDistance, cameraHeight }: { cameraDis
     let raf = 0;
     const loop = () => { controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
     loop();
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); };
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose();
+      el.removeChild(renderer.domElement);
+    };
   }, [cameraDistance, cameraHeight]);
+
   return <div ref={ref} data-testid="hangar-3d" style={{ width: '100%', height: 'min(58vh, 520px)', touchAction: 'none', borderRadius: 12, overflow: 'hidden' }} />;
 }

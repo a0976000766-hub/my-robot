@@ -1,6 +1,7 @@
-import type { SaveData } from './types';
+import type { EquipmentItem, SaveData } from './types';
+import { CATALOG, SLOT_IDS, seedEquipment } from './equipment';
 
-/** 資料存取介面：未來可替換/擴充為 SupabaseAdapter 等雲端來源（M1 未連接）。 */
+/** 資料存取介面：未來可替換/擴充為 SupabaseAdapter 等雲端來源（M2 未連接）。 */
 export interface StorageAdapter {
   load(): SaveData | null;
   save(data: SaveData): SaveData;
@@ -9,7 +10,17 @@ export interface StorageAdapter {
   importBackup(json: string): SaveData;
 }
 
-export function validateSaveData(v: unknown): v is SaveData {
+const isItem = (v: unknown): v is EquipmentItem => {
+  if (!v || typeof v !== 'object') return false;
+  const i = v as Record<string, unknown>;
+  return typeof i.instanceId === 'string' && !!i.instanceId &&
+    typeof i.defId === 'string' && CATALOG.some((c) => c.defId === i.defId) &&
+    typeof i.level === 'number' &&
+    (i.boundRobotId === null || typeof i.boundRobotId === 'string') &&
+    (i.ammo === null || (typeof i.ammo === 'number' && i.ammo >= 0));
+};
+
+function validateBase(v: unknown): v is Record<string, unknown> {
   if (!v || typeof v !== 'object') return false;
   const d = v as Record<string, unknown>;
   const p = d.player as Record<string, unknown> | undefined;
@@ -30,6 +41,62 @@ export function validateSaveData(v: unknown): v is SaveData {
   return true;
 }
 
+/** M2 schema v2 完整驗證：16+1 槽、裝備實例引用完整、同一實例不可重複裝備。 */
+export function validateSaveData(v: unknown): v is SaveData {
+  if (!validateBase(v)) return false;
+  const d = v as unknown as SaveData;
+  if (d.player.schemaVersion !== 2) return false;
+  if (!Array.isArray(d.backpack) || !Array.isArray(d.overflow)) return false;
+  if (![...d.backpack, ...d.overflow].every(isItem)) return false;
+  const itemIds = new Set([...d.backpack, ...d.overflow].map((i) => i.instanceId));
+  if (itemIds.size !== d.backpack.length + d.overflow.length) return false;
+  const used = new Set<string>();
+  for (const r of d.robots) {
+    if (!r.equipment || typeof r.shoulderUnlocked !== 'boolean') return false;
+    for (const slot of SLOT_IDS) {
+      if (!(slot in r.equipment)) return false;
+      const id = r.equipment[slot];
+      if (id !== null) {
+        if (typeof id !== 'string' || !itemIds.has(id) || used.has(id)) return false;
+        used.add(id);
+      }
+    }
+  }
+  return true;
+}
+
+/** M1 schema v1 存檔遷移至 v2：保留玩家/基地/機器人/編隊，補發裝備與背包。 */
+export function migrateSave(v: unknown): SaveData | null {
+  if (validateSaveData(v)) return v;
+  if (!validateBase(v)) return null;
+  const d = v as Record<string, unknown>;
+  const player = d.player as SaveData['player'];
+  if (player.schemaVersion !== 1) return null;
+  const newId = () => crypto.randomUUID();
+  const backpack: EquipmentItem[] = [];
+  const robots = (d.robots as Record<string, unknown>[]).map((r, idx) => {
+    const seed = seedEquipment(newId);
+    // 第一台補發完整初始裝備（含 B/C 與武器），其餘只補 A 型七部位
+    backpack.push(...(idx === 0 ? seed.items : seed.items.slice(0, 7)));
+    return {
+      robotId: r.robotId as string, robotName: r.robotName as string,
+      createdAt: (r.createdAt as string) ?? player.createdAt,
+      updatedAt: (r.updatedAt as string) ?? player.updatedAt,
+      ownerPlayerId: player.playerId,
+      equipment: seed.equipped, shoulderUnlocked: false,
+    };
+  });
+  const migrated: SaveData = {
+    player: { ...player, schemaVersion: 2 },
+    base: d.base as SaveData['base'],
+    robots,
+    team: d.team as string[],
+    selectedRobotId: d.selectedRobotId as string,
+    backpack, overflow: [],
+  };
+  return validateSaveData(migrated) ? migrated : null;
+}
+
 export class LocalStorageAdapter implements StorageAdapter {
   constructor(private key: string, private store: Storage = localStorage) {}
 
@@ -38,7 +105,8 @@ export class LocalStorageAdapter implements StorageAdapter {
     if (!raw) return null;
     try {
       const parsed: unknown = JSON.parse(raw);
-      return validateSaveData(parsed) ? parsed : null;
+      // v1 存檔自動遷移 v2；遷移後由呼叫端存回
+      return migrateSave(parsed);
     } catch { return null; }
   }
 
@@ -49,7 +117,6 @@ export class LocalStorageAdapter implements StorageAdapter {
     };
     if (!validateSaveData(next)) throw new Error('存檔資料不完整，拒絕寫入');
     const json = JSON.stringify(next);
-    // 先寫暫存鍵並讀回驗證，成功才覆蓋主鍵；失敗不覆蓋原本有效資料。
     const tmpKey = `${this.key}.tmp`;
     this.store.setItem(tmpKey, json);
     const check = this.store.getItem(tmpKey);
@@ -68,7 +135,8 @@ export class LocalStorageAdapter implements StorageAdapter {
   importBackup(json: string): SaveData {
     let parsed: unknown;
     try { parsed = JSON.parse(json); } catch { throw new Error('備份不是有效 JSON'); }
-    if (!validateSaveData(parsed)) throw new Error('備份格式不合法，拒絕匯入');
-    return this.save(parsed);
+    const migrated = migrateSave(parsed);
+    if (!migrated) throw new Error('備份格式不合法，拒絕匯入');
+    return this.save(migrated);
   }
 }

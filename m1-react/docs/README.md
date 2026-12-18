@@ -1,6 +1,6 @@
-# 我的機器人 My Robot — M1（React 版）
+# 我的機器人 My Robot — M2（React 版）
 
-React + TypeScript + Vite + Three.js。M1 範圍：玩家資料、本機存檔、基地/機庫/編隊、七部位 3D 白模、響應式介面。M2~M7 功能僅 PENDING 入口。
+React + TypeScript + Vite + Three.js。M1 範圍：玩家資料、本機存檔、基地/機庫/編隊、七部位 3D 白模、響應式介面。M3~M7 功能僅 PENDING 入口。
 
 ## 執行
 ```bash

@@ -85,11 +85,11 @@ describe('M1-3 基地機庫編隊', () => {
   it('編隊上限5、不能選未擁有、刪除檢查編隊', () => {
     let d = createInitialSave(cfg);
     expect(() => toggleTeam(cfg, d, 'not-owned')).toThrow(/未擁有/);
-    expect(() => removeRobot(d, d.robots[0].robotId)).toThrow();
+    expect(() => removeRobot(cfg, d, d.robots[0].robotId)).toThrow();
     d = upgradeBase(cfg, d); d = addRobot(cfg, d);
-    expect(() => removeRobot(d, d.robots[0].robotId)).toThrow(/編隊/);
+    expect(() => removeRobot(cfg, d, d.robots[0].robotId)).toThrow(/編隊/);
     d = toggleTeam(cfg, d, d.robots[0].robotId);
-    d = removeRobot(d, d.robots[0].robotId);
+    d = removeRobot(cfg, d, d.robots[0].robotId);
     expect(d.robots).toHaveLength(1);
     const full = { ...d, team: ['a', 'b', 'c', 'd', 'e'] };
     expect(() => toggleTeam(cfg, full, d.robots[0].robotId)).toThrow(/最多/);

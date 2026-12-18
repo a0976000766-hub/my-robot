@@ -2,11 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadConfig } from './config';
 import { LocalStorageAdapter } from './storage';
 import { addRobot, capacityOf, createInitialSave, nextLevel, removeRobot, renamePlayer, renameRobot, toggleTeam, upgradeBase } from './domain';
-import type { GameConfig, SaveData } from './types';
+import {
+  RARITY_LABEL, SLOT_DEFS, backpackItems, backpackUsed, checkCompatibility, consumeAmmo, defOf,
+  equipItem, findItem, isEpicPlus, loadoutSummary, replenishAmmo, unbindItem, unequipItem,
+  unlockShoulder, variantMap, weaponVisual,
+} from './equipment';
+import type { GameConfig, SaveData, SlotId } from './types';
 import ThreeScene from './ThreeScene';
 
-const TABS = ['基地總覽', '機庫展示', '機器人清單', '玩家資料', '基地升級', '編隊管理'] as const;
-const PENDING = ['16 槽裝備系統', '戰鬥', '多人副本', '巨型機甲', '巨型機甲副本', '正式儲值', '正式鑽石交易', '正式雲端存檔'];
+const TABS = ['基地總覽', '機庫展示', '裝備系統', '背包', '機器人清單', '玩家資料', '基地升級', '編隊管理'] as const;
+const PENDING = ['戰鬥', '多人副本', '巨型機甲', '巨型機甲副本', '正式儲值', '正式鑽石交易', '正式雲端存檔'];
 
 export default function App() {
   const [cfg, setCfg] = useState<GameConfig | null>(null);
@@ -22,13 +27,14 @@ export default function App() {
       const adapter = new LocalStorageAdapter(config.saveStorageKey);
       adapterRef.current = adapter;
       const existing = adapter.load();
-      setData(existing ?? adapter.save(createInitialSave(config)));
+      // v1 存檔已在 load() 遷移為 v2，存回以持久化遷移結果
+      setData(adapter.save(existing ?? createInitialSave(config)));
     });
   }, []);
 
-  const apply = (fn: (d: SaveData) => SaveData) => {
+  const apply = (fn: (d: SaveData) => SaveData, okMsg = '已存檔') => {
     if (!data || !adapterRef.current) return;
-    try { setData(adapterRef.current.save(fn(data))); setMsg('已存檔'); }
+    try { setData(adapterRef.current.save(fn(data))); setMsg(okMsg); }
     catch (e) { setMsg((e as Error).message); }
   };
 
@@ -36,12 +42,20 @@ export default function App() {
   if (!cfg || !data || !selected) return <main className="wrap"><p>載入中…</p></main>;
   const capacity = capacityOf(cfg, data.base.level);
   const next = nextLevel(cfg, data.base.level);
+  const summary = loadoutSummary(cfg, data, selected);
+  const variants = variantMap(data, selected);
+  const bag = backpackItems(data);
+  const itemLabel = (instanceId: string) => {
+    const item = findItem(data, instanceId)!;
+    const def = defOf(item.defId);
+    return `${def.name}（${RARITY_LABEL[def.rarity]} Lv.${item.level}）`;
+  };
 
   return (
     <main className="wrap">
       <header>
         <h1>我的機器人 My Robot</h1>
-        <p className="sub">M1 基地與機庫 · {data.player.playerName} · 基地 Lv.{data.base.level} · 測試資源（LOCAL／MOCK）{data.base.testResource}</p>
+        <p className="sub">M2 裝備系統 · {data.player.playerName} · 基地 Lv.{data.base.level} · 測試資源（LOCAL／MOCK）{data.base.testResource}</p>
         {warnings.map((w) => <p key={w} className="warn">⚠ {w}</p>)}
       </header>
       <nav className="tabs">
@@ -53,8 +67,8 @@ export default function App() {
         <section className="card">
           <h2>基地總覽</h2>
           <p>基地等級 Lv.{data.base.level}／上限 Lv.{cfg.baseLevels[cfg.baseLevels.length - 1].level}</p>
-          <p>機庫容量 {data.robots.length}／{capacity} 台</p>
-          <p>編隊 {data.team.length}／{cfg.teamMax} 台</p>
+          <p>機庫容量 {data.robots.length}／{capacity} 台 · 編隊 {data.team.length}／{cfg.teamMax} 台</p>
+          <p>背包 {backpackUsed(data)}／{cfg.equipment.backpackCapacity}（暫存區 {data.overflow.length}）</p>
           <p>測試資源（LOCAL／MOCK，非正式鑽石）：{data.base.testResource}</p>
         </section>
       )}
@@ -62,14 +76,105 @@ export default function App() {
       {tab === '機庫展示' && (
         <section className="card">
           <h2>機庫展示 — {selected.robotName}</h2>
-          <ThreeScene cameraDistance={cfg.cameraDistance} cameraHeight={cfg.cameraHeight} />
-          <p className="sub">七部位白模（頭部／軀幹／左臂／右臂／左腿／右腿／背包）· 單指/拖曳旋轉 · 雙指/滾輪縮放</p>
+          <ThreeScene
+            cameraDistance={cfg.cameraDistance} cameraHeight={cfg.cameraHeight}
+            variants={variants}
+            weaponR={weaponVisual(data, selected, 'weaponR')}
+            shoulder={weaponVisual(data, selected, 'shoulderWeapon')}
+          />
+          <p className="sub">
+            七部位外觀同步：頭{variants.head} 軀{variants.torso} 左臂{variants.armL} 右臂{variants.armR}
+            {' '}左腿{variants.legL} 右腿{variants.legR} 背包{variants.backpack}
+            （C 型為 Tripo 免費非商用測試模型）· 單指/拖曳旋轉 · 雙指/滾輪縮放
+          </p>
+          <p>攻 {summary.stats.atk} · 防 {summary.stats.def} · HP {summary.stats.hp} · 速 {summary.stats.spd}
+            {' '}· 重量 {summary.weight}／{cfg.equipment.maxWeight}
+            {' '}· 能量 {summary.energyUse}／{summary.energySupply}</p>
           <div className="row">
             {data.robots.map((r) => (
               <button key={r.robotId} className={r.robotId === selected.robotId ? 'on' : ''}
                 onClick={() => apply((d) => ({ ...d, selectedRobotId: r.robotId }))}>{r.robotName}</button>
             ))}
           </div>
+        </section>
+      )}
+
+      {tab === '裝備系統' && (
+        <section className="card">
+          <h2>裝備系統 — {selected.robotName}（16+1 槽）</h2>
+          <p className="sub">攻 {summary.stats.atk} · 防 {summary.stats.def} · HP {summary.stats.hp} · 速 {summary.stats.spd}
+            {' '}· 重量 {summary.weight}／{cfg.equipment.maxWeight} · 能量 {summary.energyUse}／{summary.energySupply}</p>
+          {!selected.shoulderUnlocked && (
+            <div className="row">
+              <span>第17肩掛槽未解鎖</span>
+              <button className="primary" onClick={() => apply((d) => unlockShoulder(cfg, d, selected.robotId), '肩掛槽已解鎖（LOCAL/MOCK）')}>
+                解鎖肩掛槽（測試資源 {cfg.equipment.shoulderUnlockCost}）
+              </button>
+            </div>
+          )}
+          {SLOT_DEFS.map(({ id, label }) => {
+            const equippedId = selected.equipment[id];
+            const candidates = bag.filter((i) => defOf(i.defId).slot === id);
+            return (
+              <div key={id} className="slotrow">
+                <strong>{label}</strong>
+                <span>{equippedId ? itemLabel(equippedId) : '（空）'}</span>
+                {equippedId && findItem(data, equippedId)!.ammo !== null && (
+                  <span className="sub">彈藥 {findItem(data, equippedId)!.ammo}／{defOf(findItem(data, equippedId)!.defId).ammoMax}</span>
+                )}
+                {equippedId && (
+                  <button onClick={() => apply((d) => unequipItem(cfg, d, selected.robotId, id as SlotId), '已卸下回背包')}>卸下</button>
+                )}
+                {candidates.map((item) => {
+                  const err = checkCompatibility(cfg, data, selected, item);
+                  return (
+                    <button key={item.instanceId} disabled={!!err} title={err ?? ''}
+                      onClick={() => apply((d) => equipItem(cfg, d, selected.robotId, item.instanceId), `已裝備 ${defOf(item.defId).name}`)}>
+                      裝備 {defOf(item.defId).name}{err ? `（${err}）` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+          <p className="sub">史詩以上首次裝備綁定此機器人；武器/護盾/肩掛有限彈藥，補給在背包操作。</p>
+        </section>
+      )}
+
+      {tab === '背包' && (
+        <section className="card">
+          <h2>背包（{backpackUsed(data)}／{cfg.equipment.backpackCapacity}，帳號共用）</h2>
+          {data.overflow.length > 0 && <p className="warn">暫存區 {data.overflow.length} 件（背包滿時不遺失，可直接裝備）</p>}
+          {[...bag, ...data.overflow].map((item) => {
+            const def = defOf(item.defId);
+            const bound = item.boundRobotId
+              ? data.robots.find((r) => r.robotId === item.boundRobotId)?.robotName ?? '其他機器人'
+              : null;
+            return (
+              <div key={item.instanceId} className="slotrow">
+                <strong>{def.name}</strong>
+                <span className="sub">{RARITY_LABEL[def.rarity]} · {SLOT_DEFS.find((s) => s.id === def.slot)!.label}
+                  {' '}· 攻{def.stats.atk} 防{def.stats.def} HP{def.stats.hp} 速{def.stats.spd} 重{def.weight}
+                  {item.ammo !== null ? ` · 彈藥 ${item.ammo}／${def.ammoMax}` : ''}
+                  {bound ? ` · 已綁定 ${bound}` : ''}</span>
+                <button onClick={() => apply((d) => equipItem(cfg, d, selected.robotId, item.instanceId), `已裝備到 ${selected.robotName}`)}>
+                  裝備到{selected.robotName}
+                </button>
+                {item.boundRobotId && (
+                  <button onClick={() => apply((d) => unbindItem(cfg, d, item.instanceId), '已解綁（LOCAL/MOCK）')}>
+                    解綁（{cfg.equipment.unbindCost}）
+                  </button>
+                )}
+                {item.ammo !== null && isEpicPlus(def.rarity) && (
+                  <>
+                    <button onClick={() => apply((d) => consumeAmmo(d, item.instanceId, 1), '測試消耗 1 發（LOCAL）')}>測試消耗1發</button>
+                    <button onClick={() => apply((d) => replenishAmmo(cfg, d, item.instanceId, 10), '已補給')}>補給10發</button>
+                  </>
+                )}
+              </div>
+            );
+          })}
+          {bag.length === 0 && data.overflow.length === 0 && <p>背包是空的。</p>}
         </section>
       )}
 
@@ -81,8 +186,8 @@ export default function App() {
               <strong>{r.robotName}</strong>
               <button onClick={() => { const n = prompt('機器人新名稱', r.robotName); if (n) apply((d) => renameRobot(d, r.robotId, n)); }}>改名</button>
               <button onClick={() => apply((d) => ({ ...d, selectedRobotId: r.robotId }))}>切換展示</button>
-              <button onClick={() => apply((d) => removeRobot(d, r.robotId))}>刪除</button>
-              <span className="sub">{r.robotId.slice(0, 8)}…</span>
+              <button onClick={() => apply((d) => removeRobot(cfg, d, r.robotId), '已刪除，裝備回背包')}>刪除</button>
+              <span className="sub">{r.robotId.slice(0, 8)}…{r.shoulderUnlocked ? ' · 肩掛已解鎖' : ''}</span>
             </div>
           ))}
           <button className="primary" onClick={() => apply((d) => addRobot(cfg, d))}>新增機器人</button>
@@ -100,12 +205,12 @@ export default function App() {
             <button onClick={() => {
               const blob = new Blob([adapterRef.current!.exportBackup(data)], { type: 'application/json' });
               const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-              a.download = 'my-robot-m1-backup.json'; a.click(); URL.revokeObjectURL(a.href);
+              a.download = 'my-robot-m2-backup.json'; a.click(); URL.revokeObjectURL(a.href);
             }}>匯出備份</button>
             <label className="btn">匯入備份
               <input type="file" accept="application/json" hidden onChange={async (e) => {
                 const f = e.target.files?.[0]; if (!f) return;
-                try { setData(adapterRef.current!.importBackup(await f.text())); setMsg('匯入成功'); }
+                try { setData(adapterRef.current!.importBackup(await f.text())); setMsg('匯入成功（v1 自動遷移 v2）'); }
                 catch (err) { setMsg((err as Error).message); }
               }} />
             </label>
@@ -143,7 +248,7 @@ export default function App() {
       <section className="card">
         <h2>後續功能</h2>
         <div className="row">
-          {PENDING.map((p) => <button key={p} disabled>{p} [PENDING — M2~M7 開放]</button>)}
+          {PENDING.map((p) => <button key={p} disabled>{p} [PENDING — M3~M7 開放]</button>)}
         </div>
       </section>
     </main>

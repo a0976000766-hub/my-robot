@@ -8,10 +8,11 @@ export const FALLBACK_CONFIG: GameConfig = {
     { level: 4, hangarCapacity: 5, upgradeCost: 500 },
     { level: 5, hangarCapacity: 8, upgradeCost: 1000 },
   ],
-  teamMax: 5, initialTestResource: 300, saveStorageKey: 'my-robot-m1-save', schemaVersion: 1,
+  teamMax: 5, initialTestResource: 300, saveStorageKey: 'my-robot-m1-save', schemaVersion: 2,
   defaultPlayerName: '指揮官', initialCapacity: 1, cameraDistance: 9, cameraHeight: 3.2,
   defaultRobotName: '初號機', newRobotNamePrefix: '機器人',
   coreParts: ['head', 'torso', 'armL', 'armR', 'legL', 'legR', 'backpack'],
+  equipment: { backpackCapacity: 30, maxWeight: 120, baseEnergy: 40, unbindCost: 50, shoulderUnlockCost: 100, ammoCostPerUnit: 1 },
 };
 
 const posNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -21,7 +22,7 @@ const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 /** 合併外部設定；欄位缺失或不合法時逐欄 fallback 並記錄警告。 */
 export function mergeConfig(raw: Record<string, unknown>): { config: GameConfig; warnings: string[] } {
   const warnings: string[] = [];
-  const c: GameConfig = { ...FALLBACK_CONFIG };
+  const c: GameConfig = { ...FALLBACK_CONFIG, equipment: { ...FALLBACK_CONFIG.equipment } };
   const base = raw.base_upgrade as { levels?: unknown } | undefined;
   if (Array.isArray(base?.levels) && base.levels.length > 0 &&
       base.levels.every((l) => { const o = l as Record<string, unknown>; return posNum(o.level) && posNum(o.hangarCapacity) && nonNeg(o.upgradeCost); })) {
@@ -42,11 +43,16 @@ export function mergeConfig(raw: Record<string, unknown>): { config: GameConfig;
   if (str(r.newRobotNamePrefix)) c.newRobotNamePrefix = r.newRobotNamePrefix;
   if (Array.isArray(r.coreParts) && r.coreParts.length === 7 && r.coreParts.every(str)) c.coreParts = r.coreParts as string[];
   else warnings.push('coreParts 不合法，使用預設七部位');
+  const e = (raw.equipment ?? {}) as Record<string, unknown>;
+  for (const k of ['backpackCapacity','maxWeight','baseEnergy','unbindCost','shoulderUnlockCost','ammoCostPerUnit'] as const) {
+    if (posNum(e[k]) || (k !== 'backpackCapacity' && nonNeg(e[k]))) c.equipment[k] = e[k] as number;
+    else if (e[k] !== undefined) warnings.push(`equipment.${k} 不合法，使用預設`);
+  }
   return { config: c, warnings };
 }
 
 export async function loadConfig(): Promise<{ config: GameConfig; warnings: string[] }> {
-  const names = ['base_upgrade', 'game_settings', 'hangar_settings', 'robot_settings'];
+  const names = ['base_upgrade', 'game_settings', 'hangar_settings', 'robot_settings', 'equipment'];
   const raw: Record<string, unknown> = {};
   const warnings: string[] = [];
   for (const n of names) {
