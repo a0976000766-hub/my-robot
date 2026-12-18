@@ -7,3 +7,6 @@ assets/models/*.import
 docs/*.png.import
 assets/portraits_src/
 assets/portraits/*.webp
+
+m1-react/node_modules/
+m1-react/dist/

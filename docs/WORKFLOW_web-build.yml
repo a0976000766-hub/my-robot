@@ -77,6 +77,16 @@ jobs:
           cp assets/models/robot.glb assets/models/robot_b.glb assets/models/weapon_a.glb assets/models/weapon_b.glb build/web/three/models/
           ls -lh build/web/three/ build/web/three/models/
 
+      - name: Build React M1 app
+        run: |
+          cd m1-react
+          npm ci
+          npm test
+          npm run build
+          mkdir -p ../build/web/m1
+          cp -r dist/* ../build/web/m1/
+          ls -lh ../build/web/m1/
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
