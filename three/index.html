@@ -21157,7 +21157,7 @@ const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x0b1220);
 scene.fog=new THREE.Fog(0x0b1220,22,55);
 const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,120);
-const CAM0=new THREE.Vector3(6.4,4.6,9.5),TGT0=new THREE.Vector3(0,1.9,0);
+const CAM0=new THREE.Vector3(6.8,4.4,10.8),TGT0=new THREE.Vector3(0,1.0,0); // 手機面板佔下半,目標放低讓機器人落在上半可見區
 const CAMB=new THREE.Vector3(0,11,11.5),TGTB=new THREE.Vector3(0,0,0);
 camera.position.copy(CAM0);
 const controls=new OrbitControls(camera,renderer.domElement);
@@ -21271,7 +21271,11 @@ function tint(root,force){
    o.material=o.material.clone();
    if(force)o.material.color.multiply(c);else o.material.color.copy(c);}}});
 }
-function mountOf(s,part){let f=null;s.traverse(o=>{if(o.name==='Mount_'+part)f=o;});return f;}
+function mountOf(s,part){if(!s)return null;let f=null,p=null;s.traverse(o=>{
+  if(o.name==='Mount_'+part)f=o;if(o.name==='Part_'+part)p=o;});
+ // C型(Tripo)Mount_*為空掛點,實際網格在Part_*兄弟節點;空掛點時改用Part_*
+ let hasMesh=false;if(f)f.traverse(o=>{if(o.isMesh)hasMesh=true;});
+ return hasMesh?f:(p||f);}
 function assemble(parts,weapon,shoulder){
  const g=new THREE.Group();
  for(const[part]of PARTS){const m=mountOf(src[parts[part]],part);if(m)g.add(m.clone(true));}
@@ -21548,9 +21552,11 @@ document.getElementById('mBattle').onclick=()=>setMode('battle');
 
 (async()=>{
  try{
-  [src.A,src.B,src.C,weapons.weapon_a,weapons.weapon_b]=await Promise.all([
+  const r=await Promise.allSettled([
    load('models/robot.glb'),load('models/robot_b.glb'),loadB64(window.ROBOT_C_B64),
    load('models/weapon_a.glb'),load('models/weapon_b.glb')]);
+  [src.A,src.B,src.C,weapons.weapon_a,weapons.weapon_b]=r.map(x=>x.status==='fulfilled'?x.value:null);
+  if(!src.C)throw new Error('C型模型解碼失敗');
   rebuild();
  }catch(e){status('模型載入失敗：'+e.message+'（請確認 models/ 內有 GLB）');}
 })();
