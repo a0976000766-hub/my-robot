@@ -28,14 +28,14 @@ button.on{background:#1d6fd1;border-color:#7cc4ff;font-weight:700}button:disable
 <div id="dialog"></div>
 <div id="panel">
 <h1>🤖 我的機器人 — Three.js 主場景</h1>
-<div class="sub">Three.js 3D 場景及渲染：工坊機庫＋格子戰鬥。拖曳旋轉・雙指/滾輪縮放。C型為 Tripo 測試（免費非商用）。</div>
+<div class="sub">Three.js 3D 場景及渲染：工坊機庫＋格子戰鬥。拖曳旋轉・雙指/滾輪縮放。主角預設 C 型（Tripo 原模型，保留原貼圖造型；免費非商用）。</div>
 <div class="row"><span class="lbl">模式</span>
 <button id="mWork" class="on">🏭 工坊機庫</button><button id="mBattle">⚔️ 格子戰鬥</button>
 <button id="spin">自動旋轉</button><button id="reset">重設視角</button></div>
 <div id="workUI">
 <div id="parts"></div>
 <div class="row"><span class="lbl">右手武器</span>
-<button data-w="none">無</button><button data-w="weapon_a" class="on">光束步槍</button><button data-w="weapon_b">重型磁軌炮</button></div>
+<button data-w="none" class="on">無</button><button data-w="weapon_a">光束步槍</button><button data-w="weapon_b">重型磁軌炮</button></div>
 <div class="row"><span class="lbl">17肩掛</span>
 <button data-s="none" class="on">無</button><button data-s="weapon_a">步槍</button><button data-s="weapon_b">磁軌炮</button></div>
 <div class="row"><span class="lbl">裝甲色</span>
@@ -21146,7 +21146,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 const PARTS=[['head','頭部'],['torso','軀幹'],['arm_l','左臂'],['arm_r','右臂'],['leg_l','左腿'],['leg_r','右腿'],['backpack','背包']];
-const state={parts:Object.fromEntries(PARTS.map(p=>[p[0],'A'])),weapon:'weapon_a',shoulder:'none',color:'#ffffff',mode:'work'};
+const state={parts:Object.fromEntries(PARTS.map(p=>[p[0],'C'])),weapon:'none',shoulder:'none',color:'#ffffff',mode:'work'};
 
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -21296,7 +21296,7 @@ for(const[part,label]of PARTS){
  row.innerHTML=`<span class="lbl">${label}</span>`;
  for(const v of['A','B','C']){
   const b=document.createElement('button');b.textContent=v+' 型';
-  b.dataset.part=part;b.dataset.v=v;if(v==='A')b.classList.add('on');
+  b.dataset.part=part;b.dataset.v=v;if(v==='C')b.classList.add('on');
   b.onclick=()=>{state.parts[part]=v;sync();rebuild();};
   row.appendChild(b);}
  partsEl.appendChild(row);
