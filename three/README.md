@@ -1,4 +1,4 @@
-# Three.js 主場景版（M16）
+# Three.js 主場景版（M17）
 
 網址：https://a0976000766-hub.github.io/my-robot/three/
 Godot 版保留於主站 https://a0976000766-hub.github.io/my-robot/
@@ -13,3 +13,5 @@ Godot 版保留於主站 https://a0976000766-hub.github.io/my-robot/
   攻擊射程1-4、飛彈齊射3-6、反擊、敵AI、HP條、對話框、傷害數字、勝負判定
 
 Three.js 0.160 經 jsDelivr CDN 載入（免費）。不含存檔/多人/付費。
+
+M17（2026-12-18）：修 C型 base64 換行 SyntaxError 致無機器人；預設全身構圖、面板可收合（手機預設收合）、戰鬥相機直式拉遠。Playwright headless 390x844 實渲染截圖驗證（docs/m17_workshop.png、docs/m17_battle.png）。

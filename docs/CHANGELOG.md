@@ -70,3 +70,6 @@ OrbitControls 旋轉縮放平移。workflow 新增複製步驟部署至 Pages �
 - 格子戰鬥演出：10x7 地形（森林/山地/水域）、點格移動（移動力5/BFS地形消耗）、攻擊射程1-4、飛彈齊射3-6、反擊、敵AI移動攻擊、HP條、對話框原創台詞、光束/爆發/大傷害數字、勝負判定。我方用目前組裝外觀，敵方 B 型暗紅配色。
 - Godot 版保留不變（主站）。Three.js 版不含存檔/多人/付費（MOCK/PENDING 不變）。
 - 補充：主角預設全 C 型（Tripo 原模型七部位、無手持武器、原色），保留原貼圖與造型細節；戰鬥我方同為 C 型主角。
+
+## M17 Three.js 無機器人修復（2026-12-18，實渲染驗證）
+根因：C型 base64 內嵌字串含 21,091 個字面換行，JS 字串 SyntaxError，ROBOT_C_B64 undefined，C型永遠載入失敗（前次只查程式碼宣稱修復，未實渲染）。修復：去除換行、loadB64 去空白防禦、C型失敗 fallback A型；預設相機改全身構圖（3.2,2.5,10.4→目標0,1.85,0）；面板可收合，手機預設收合只留標題列/模式鈕/狀態，戰鬥按鈕移出收合區；戰鬥相機直式拉遠+FOV64，雙方單位入鏡。驗證：Playwright headless Chromium（SwiftShader WebGL）390x844 實際渲染截圖 docs/m17_workshop.png（C型全身清楚、面板不遮）與 docs/m17_battle.png（雙方單位+棋盤入鏡），status 顯示全C組裝，無 PAGEERROR。C型仍 Tripo 免費非商用測試。
