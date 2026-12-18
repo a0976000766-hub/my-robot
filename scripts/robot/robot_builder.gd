@@ -6,7 +6,7 @@ const Art := preload("res://scripts/visual/art_kit.gd")
 const ModelLoader := preload("res://scripts/visual/model_loader.gd")
 const MODEL_PATHS := ["res://assets/models/robot.glb", "res://assets/models/robot_b.glb",
 	"res://assets/models/robot_c.b64"]
-const VARIANT_NAMES := ["A型", "B型", "C型 Tripo測試（免費非商用）"]
+const VARIANT_NAMES := ["A型", "B型重裝突擊", "C型 Tripo測試（免費非商用）"]
 
 const PART_NAMES := {
 	"head": "頭部", "torso": "軀幹", "arm_l": "左臂", "arm_r": "右臂",
@@ -17,6 +17,13 @@ const DEFAULT_COLORS := {
 	"arm_l": Color(0.12, 0.38, 0.95), "arm_r": Color(0.12, 0.38, 0.95),
 	"leg_l": Color(0.92, 0.93, 0.96), "leg_r": Color(0.92, 0.93, 0.96),
 	"backpack": Color(0.12, 0.38, 0.95),
+}
+## M18 新B型重裝突擊專屬配色（石墨/燃橙/沙色），勿用A型白藍紅覆寫
+const DEFAULT_COLORS_B := {
+	"head": Color(0.23, 0.24, 0.28), "torso": Color(0.95, 0.45, 0.12),
+	"arm_l": Color(0.27, 0.28, 0.33), "arm_r": Color(0.27, 0.28, 0.33),
+	"leg_l": Color(0.83, 0.71, 0.50), "leg_r": Color(0.83, 0.71, 0.50),
+	"backpack": Color(0.23, 0.24, 0.28),
 }
 const COLOR_CYCLE: Array[Color] = [
 	Color(0.15, 0.45, 0.85), Color(0.85, 0.20, 0.25), Color(0.20, 0.75, 0.35),
@@ -51,7 +58,8 @@ func build(p_variant: int = 0) -> Node3D:
 				for s in mesh_instance.mesh.get_surface_count():
 					var mat := mesh_instance.get_surface_override_material(s) as StandardMaterial3D
 					if mat != null and mat.resource_name == "armor_" + pid:
-						mat.albedo_color = _colors.get(pid, DEFAULT_COLORS[pid])
+						var defaults: Dictionary = DEFAULT_COLORS_B if variant == 1 else DEFAULT_COLORS
+						mat.albedo_color = _colors.get(pid, defaults[pid])
 						_materials[pid] = mat
 		return glb
 	using_glb = false

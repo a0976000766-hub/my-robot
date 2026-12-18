@@ -185,7 +185,7 @@ function tint(root,force){
  root.traverse(o=>{if(o.isMesh){o.castShadow=true;
   if(o.material&&(/armor/.test(o.material.name||'')||force)){
    o.material=o.material.clone();
-   if(force)o.material.color.multiply(c);else o.material.color.copy(c);}}});
+   o.material.color.multiply(c);/*M18乘算保留A/B原配色,白色=不變*/}}});
 }
 function mountOf(s,part){if(!s)return null;let f=null,p=null;s.traverse(o=>{
   if(o.name==='Mount_'+part)f=o;if(o.name==='Part_'+part)p=o;});

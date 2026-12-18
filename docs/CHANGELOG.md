@@ -73,3 +73,7 @@ OrbitControls 旋轉縮放平移。workflow 新增複製步驟部署至 Pages �
 
 ## M17 Three.js 無機器人修復（2026-12-18，實渲染驗證）
 根因：C型 base64 內嵌字串含 21,091 個字面換行，JS 字串 SyntaxError，ROBOT_C_B64 undefined，C型永遠載入失敗（前次只查程式碼宣稱修復，未實渲染）。修復：去除換行、loadB64 去空白防禦、C型失敗 fallback A型；預設相機改全身構圖（3.2,2.5,10.4→目標0,1.85,0）；面板可收合，手機預設收合只留標題列/模式鈕/狀態，戰鬥按鈕移出收合區；戰鬥相機直式拉遠+FOV64，雙方單位入鏡。驗證：Playwright headless Chromium（SwiftShader WebGL）390x844 實際渲染截圖 docs/m17_workshop.png（C型全身清楚、面板不遮）與 docs/m17_battle.png（雙方單位+棋盤入鏡），status 顯示全C組裝，無 PAGEERROR。C型仍 Tripo 免費非商用測試。
+
+## M18 免費資源實測 + 新B型重裝突擊（2026-12-18）
+免費資源實際下載測試（詳 docs/ASSET_LICENSES.md）：Kenney CC0 可下載（Space Kit zip 含 GLB/License.txt）；Poly Haven CC0 官方 API 免金鑰可下載 PBR；ambientCG CC0 可下載 PBR zip；OpenGameArt 可下載但授權逐素材不同、只用 CC0；Sketchfab 搜尋/授權可查但下載 HTTP 401 需帳號，目前不能下載、不宣稱可用。
+新B型「重裝突擊」Blender 自製（build_robot_b）：石墨/燃橙/沙色、琥珀單眼面甲、後掠雙刃天線、巨型三層肩甲+警示條紋、燃橙胸甲+六角核心+雙進氣格柵、雙飛彈莢艙背包（無翼）、三指爪拳、三趾爪足，與C型白藍紅V字天線翼型肩明顯區隔。裝甲細節貼圖 ambientCG MetalPlates013（CC0）512px 四圖 base64 入 repo，CI 可重建。修材質節點 ShaderNodeMix（舊 MixRGB 匯出 GLB 無 baseColorFactor、顏色全失）。Godot B型專屬配色不被A型覆寫；Three.js tint 改乘算保留原配色。B型 14,912 tris。驗證：Blender Cycles 實際渲染 B/C 正背面對比 docs/m18_b_vs_c_front.png、back.png；Three.js headless Chromium 390x844 全B組裝截圖 docs/m18_three_b.png；test_m18 通過。字型子集重建（新字重裝突擊）SAVE_ERR=0。

@@ -10,10 +10,13 @@
 材質：Principled BSDF + 程序化產生 albedo/roughness/metallic/normal 貼圖
 （面板刻線、磨損、噪點），glTF 匯出自動打包。無外部資產、無授權問題。
 """
+import base64
+import json
 import math
 import os
 import random
 import sys
+import tempfile
 
 import bpy
 from mathutils import Euler, Matrix, Vector
@@ -117,6 +120,30 @@ def make_pbr_textures(name, base_rough=0.34, seed=7, size=256):
     }
 
 
+def load_external_textures():
+    """M18 B型裝甲細節貼圖：ambientCG MetalPlates013（CC0）512px 四圖，
+    以 base64 JSON 入 repo（GitHub App 不能推二進位），CI/本機皆可重建。
+    albedo 已去色提亮作細節乘算層，部位色由材質 Base Color 決定。"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "textures", "metal_detail_b64.json")
+    if not os.path.exists(path):
+        print("WARN external textures missing, fallback procedural")
+        return None
+    data = json.load(open(path))
+    out = {}
+    tmp = tempfile.mkdtemp(prefix="btex_")
+    for key, b64 in data.items():
+        fp = os.path.join(tmp, key + ".jpg")
+        open(fp, "wb").write(base64.b64decode(b64))
+        im = bpy.data.images.load(fp)
+        im.name = "bmetal_" + key
+        im.colorspace_settings.name = "sRGB" if key == "albedo" else "Non-Color"
+        im.pack()
+        out[key] = im
+    print("external PBR textures loaded:", sorted(out))
+    return out
+
+
 def make_material(name, color, textures=None, metallic=0.85, roughness=0.34,
                   emission=None, emission_strength=0.0):
     mat = bpy.data.materials.new(name)
@@ -137,15 +164,17 @@ def make_material(name, color, textures=None, metallic=0.85, roughness=0.34,
             nt.links.new(node.outputs["Color"], bsdf.inputs[socket])
             return node
         tex(textures["albedo"], "Base Color", -700, 300)
-        # baseColorFactor 乘貼圖：用 MixRGB multiply 疊上零件色
-        mix = nt.nodes.new("ShaderNodeMixRGB")
+        # baseColorFactor 乘貼圖：必須用 ShaderNodeMix，舊 MixRGB 匯出器不認
+        # （M18實測：MixRGB 匯出的 GLB 無 baseColorFactor，顏色全失只剩灰貼圖）
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
         mix.blend_type = "MULTIPLY"
         mix.inputs[0].default_value = 1.0
-        mix.inputs[2].default_value = (*color, 1.0)
+        mix.inputs[7].default_value = (*color, 1.0)
         mix.location = (-420, 300)
         alb_node = [n for n in nt.nodes if n.type == "TEX_IMAGE"][0]
-        nt.links.new(alb_node.outputs["Color"], mix.inputs[1])
-        nt.links.new(mix.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.links.new(alb_node.outputs["Color"], mix.inputs[6])
+        nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
         tex(textures["rough"], "Roughness", -700, 0)
         tex(textures["metal"], "Metallic", -700, -260)
         nmap = nt.nodes.new("ShaderNodeNormalMap")
@@ -315,6 +344,47 @@ class Mats:
 
     def part(self, part_id, color):
         return make_material("armor_" + part_id, color, self.tex, metallic=0.25, roughness=0.55)
+
+    # ---- M18 新B型「重裝突擊」材質：石墨黑/燃橙/沙色 + 琥珀光，
+    # 與C型（白/藍/紅+V字天線）及A型明顯區隔；貼圖用 ambientCG CC0 金屬細節。
+    @property
+    def btex(self):
+        if not hasattr(self, "_btex"):
+            self._btex = load_external_textures() or self.tex
+        return self._btex
+
+    def part_b(self, part_id, color):
+        return make_material("armor_" + part_id, color, self.btex,
+                             metallic=0.55, roughness=0.42)
+
+    @property
+    def b_graphite(self):
+        if not hasattr(self, "_bg"):
+            self._bg = make_material("b_graphite", (0.22, 0.23, 0.27),
+                                     self.btex, metallic=0.6, roughness=0.4)
+        return self._bg
+
+    @property
+    def b_orange(self):
+        if not hasattr(self, "_bo"):
+            self._bo = make_material("b_orange", (0.95, 0.45, 0.12),
+                                     self.btex, metallic=0.45, roughness=0.44)
+        return self._bo
+
+    @property
+    def b_sand(self):
+        if not hasattr(self, "_bs"):
+            self._bs = make_material("b_sand", (0.83, 0.71, 0.50),
+                                     self.btex, metallic=0.4, roughness=0.5)
+        return self._bs
+
+    @property
+    def glow_amber(self):
+        if not hasattr(self, "_ga"):
+            self._ga = make_material("glow_amber", (0.65, 0.35, 0.04), None,
+                                     0.1, 0.2, emission=(1.0, 0.62, 0.12),
+                                     emission_strength=2.2)
+        return self._ga
 
 
 PART_COLORS = { # M10 原創動畫風配色：白裝甲/藍四肢/紅胸甲/黃V字天線（不抄版權角色）
@@ -509,6 +579,160 @@ def build_robot(M, variant=0):
             else:  # A型背包：掃掠翼
                 fin(m, (side * 0.4, 0.34, -0.22), 1.05, 0.55, 0.07, mat, side, sweep=0.5)
                 fin(m, (side * 0.42, 0.4, -0.3), 0.95, 0.48, 0.035, M.glow, side, sweep=0.5)
+
+    head(mounts["head"], pm["head"])
+    torso(mounts["torso"], pm["torso"])
+    arm(mounts["arm_l"], pm["arm_l"], -1)
+    arm(mounts["arm_r"], pm["arm_r"], 1)
+    leg(mounts["leg_l"], pm["leg_l"], -1)
+    leg(mounts["leg_r"], pm["leg_r"], 1)
+    backpack(mounts["backpack"], pm["backpack"])
+    return root
+
+
+# ---------------------------------------------------------------- 新B型 M18 重裝突擊
+B_COLORS = {  # 與C型白藍紅完全區隔：石墨/燃橙/沙色
+    "head": (0.23, 0.24, 0.28), "torso": (0.95, 0.45, 0.12),
+    "arm_l": (0.27, 0.28, 0.33), "arm_r": (0.27, 0.28, 0.33),
+    "leg_l": (0.83, 0.71, 0.50), "leg_r": (0.83, 0.71, 0.50),
+    "backpack": (0.23, 0.24, 0.28),
+}
+
+
+def build_robot_b(M):
+    """M18 新B型「重裝突擊」：自製（Blender程序化+ambientCG CC0 PBR細節貼圖）。
+    造型與C型明顯差異：無V字天線、琥珀單眼面甲、後掠雙刃天線、巨型三層肩甲、
+    燃橙胸甲+六角核心、雙飛彈莢艙背包（無翼）、爪足。七掛載點不變。"""
+    root = add_empty(None, name="RobotB")
+    mounts = {pid: add_empty(root, pos, name="Mount_" + pid)
+              for pid, pos in MOUNTS.items()}
+    pm = {pid: M.part_b(pid, B_COLORS[pid]) for pid in MOUNTS}
+    G, O, S, A = M.b_graphite, M.b_orange, M.b_sand, M.glow_amber
+
+    def bolts(m, cx, cy, cz, dx, dy, n=2):
+        for i in range(n):
+            for j in range(n):
+                add_cyl(m, 0.028, 0.028, 0.03,
+                        (cx + (i - (n - 1) / 2) * dx, cy + (j - (n - 1) / 2) * dy, cz),
+                        M.joint, (90, 0, 0), verts=6)
+
+    def head(m, mat):
+        # 扁寬重裝頭盔：無天線鰭，單眼面甲
+        tapered(m, (0, 0.34, -0.02), 0.52, 0.62, 0.6, 0.5, 0.52, mat, z_top=-0.05)
+        wedge(m, (0, 0.62, 0.02), 0.56, 0.16, 0.58, O)               # 盔頂橙甲
+        add_box(m, (0.58, 0.1, 0.08), (0, 0.5, 0.26), G, (-10, 0, 0))  # 眉簷
+        add_box(m, (0.52, 0.16, 0.05), (0, 0.38, 0.28), M.dark, (-6, 0, 0))  # 面甲座
+        add_box(m, (0.44, 0.055, 0.03), (0, 0.39, 0.31), A, name="EyeGlow")  # 琥珀單眼帶
+        add_cyl(m, 0.055, 0.055, 0.04, (0, 0.39, 0.32), A, (90, 0, 0), "EyeGlowR", verts=6)
+        wedge(m, (0, 0.1, 0.14), 0.42, 0.24, 0.36, G)                # 下巴護甲
+        vents(m, (0, 0.16, 0.3), 0.24, 2, M.dark)
+        add_sphere(m, 0.11, (0, 0.74, -0.12), G, (1, 0.75, 1))       # 頂部感測穹頂
+        add_sphere(m, 0.045, (0, 0.8, -0.12), A, name="AntennaLight")
+        for side in (-1, 1):
+            add_cyl(m, 0.17, 0.19, 0.16, (side * 0.34, 0.32, -0.04), O, (0, 0, 90), verts=6)  # 六角耳艙
+            add_cyl(m, 0.08, 0.08, 0.05, (side * 0.43, 0.32, -0.04), A, (0, 0, 90))
+            # 後掠刃型天線（向後上方掃掠，與C型V字天線區隔）
+            fin(m, (side * 0.2, 0.56, -0.18), 0.16, 0.5, 0.045, G, side, sweep=0.55)
+            wedge(m, (side * 0.3, 0.12, 0.12), 0.16, 0.34, 0.4, S)   # 頰甲沙色
+        vents(m, (0, 0.44, -0.32), 0.34, 3, M.dark)
+
+    def torso(m, mat):
+        add_cyl(m, 0.22, 0.28, 0.32, (0, 0.84, 0), M.joint)
+        add_torus(m, 0.26, 0.35, (0, 0.74, 0), G)
+        tapered(m, (0, 0.4, 0), 0.82, 0.86, 0.58, 1.34, 0.72, mat, z_top=0.02)  # 寬厚燃橙胸甲
+        for side in (-1, 1):
+            wedge(m, (side * 0.36, 0.62, 0.36), 0.58, 0.52, 0.18, mat)  # 胸肌斜甲
+            # 雙進氣格柵（C型無此構造）
+            add_box(m, (0.34, 0.3, 0.06), (side * 0.38, 0.34, 0.36), G)
+            vents(m, (side * 0.38, 0.34, 0.4), 0.26, 3, M.dark)
+            add_box(m, (0.44, 0.05, 0.03), (side * 0.36, 0.86, 0.4), A, (0, side * -5, 0))
+            bolts(m, side * 0.58, 0.62, 0.42, 0.0, 0.3)
+            piston(m, (side * 0.56, 0.0, -0.3), 0.54, G, M.joint, (10, 0, side * 6))
+        # 六角琥珀核心（C型為圓形青色核心）
+        add_cyl(m, 0.24, 0.24, 0.1, (0, 0.58, 0.42), G, (90, 0, 0), "CoreRing", verts=6)
+        add_cyl(m, 0.16, 0.16, 0.08, (0, 0.58, 0.53), A, (90, 0, 0), "CoreGlow", verts=6)
+        for i in range(3):
+            tapered(m, (0, -0.04 - i * 0.13, 0.06), 0.12, 0.68 - i * 0.05, 0.48,
+                    0.72 - i * 0.05, 0.5, G if i % 2 else S)
+        tapered(m, (0, -0.5, 0), 0.3, 0.98, 0.64, 0.8, 0.56, G)
+        add_box(m, (0.4, 0.13, 0.05), (0, -0.46, 0.34), A)
+        for side in (-1, 1):  # 沙色裙甲
+            wedge(m, (side * 0.38, -0.76, 0.26), 0.48, 0.56, 0.13, S)
+            wedge(m, (side * 0.62, -0.74, -0.05), 0.15, 0.54, 0.56, S)
+            wedge(m, (side * 0.36, -0.76, -0.3), 0.46, 0.54, 0.13, G)
+
+    def arm(m, mat, side):
+        add_sphere(m, 0.32, (side * 0.08, 0, 0), M.joint)
+        # 巨型三層肩甲：橙/石墨/橙疊層 + 警示條紋（C型為翼型肩）
+        for i, mm in enumerate([O, G, O]):
+            tapered(m, (side * (0.28 + i * 0.04), 0.36 - i * 0.25, 0), 0.28,
+                    0.84 - i * 0.09, 0.9 - i * 0.07, 0.66 - i * 0.09, 0.76 - i * 0.07, mm)
+        for i in range(4):  # 警示條紋
+            add_box(m, (0.09, 0.16, 0.03),
+                    (side * (0.62) + (i - 1.5) * 0.13, 0.02, 0.44),
+                    A if i % 2 else G, (0, 0, 32))
+        bolts(m, side * 0.3, 0.44, 0.5, 0.5, 0.0)
+        add_box(m, (0.6, 0.05, 0.04), (side * 0.32, 0.62, 0.46), A)
+        tapered(m, (side * 0.22, -0.56, 0), 0.56, 0.34, 0.36, 0.42, 0.44, mat)  # 上臂(部位材質供換色)
+        wedge(m, (side * 0.44, -0.54, 0), 0.15, 0.54, 0.44, O)
+        piston(m, (side * 0.22, -0.58, -0.26), 0.56, G, M.joint)
+        add_cyl(m, 0.21, 0.21, 0.4, (side * 0.22, -0.9, 0), G, (0, 0, 90))
+        add_cyl(m, 0.1, 0.1, 0.46, (side * 0.22, -0.9, 0), A, (0, 0, 90))
+        # 重型沙色前臂 + 橙色護腕環 + 外側盾甲
+        tapered(m, (side * 0.24, -1.34, 0.02), 0.84, 0.54, 0.58, 0.42, 0.48, S)
+        add_torus(m, 0.3, 0.38, (side * 0.24, -1.02, 0.02), O)
+        wedge(m, (side * 0.56, -1.3, 0), 0.12, 0.78, 0.58, G)        # 前臂盾甲
+        add_box(m, (0.4, 0.05, 0.04), (side * 0.24, -1.18, 0.34), A)
+        bolts(m, side * 0.24, -1.5, 0.36, 0.34, 0.0)
+        add_cyl(m, 0.14, 0.14, 0.2, (side * 0.24, -1.82, 0), M.joint)
+        tapered(m, (side * 0.24, -2.0, 0.02), 0.28, 0.34, 0.36, 0.3, 0.32, G)  # 重拳
+        for i in range(3):  # 三指爪拳（C型為五指手）
+            fx = side * 0.24 + (i - 1) * 0.13
+            add_box(m, (0.09, 0.2, 0.09), (fx, -2.22, 0.08), M.joint, (28, 0, 0))
+            add_cyl(m, 0.005, 0.045, 0.2, (fx, -2.36, 0.16), O, (130, 0, 0), verts=8)
+        add_box(m, (0.08, 0.22, 0.08), (side * 0.06, -2.06, 0.12), M.joint, (18, 0, side * 32))
+
+    def leg(m, mat, side):
+        add_sphere(m, 0.32, (0, 1.44, 0), M.joint, (1, 0.9, 1))
+        tapered(m, (0, 1.1, 0.02), 0.74, 0.5, 0.56, 0.64, 0.68, G, z_top=0.02)  # 石墨大腿
+        wedge(m, (side * 0.34, 1.14, 0), 0.16, 0.7, 0.58, O)         # 大腿側橙甲
+        add_box(m, (0.38, 0.05, 0.04), (0, 1.34, 0.36), A)
+        add_cyl(m, 0.23, 0.23, 0.44, (0, 0.68, 0), G, (0, 0, 90))
+        add_cyl(m, 0.02, 0.14, 0.42, (0, 0.68, 0.42), O, (115, 0, 0), verts=8)  # 膝刺
+        tapered(m, (0, 0.34, 0.04), 0.64, 0.66, 0.72, 0.5, 0.56, mat)  # 沙色重脛甲
+        wedge(m, (0, 0.4, 0.38), 0.44, 0.6, 0.14, O)                 # 脛前橙甲
+        vents(m, (side * 0.36, 0.46, 0), 0.42, 3, M.dark, (0, 90, 0))
+        thruster(m, (0, 0.38, -0.52), 1.1, G, A)                     # 琥珀尾焰推進器
+        piston(m, (side * 0.2, 0.84, -0.32), 0.74, G, M.joint, (-9, 0, 0))
+        add_cyl(m, 0.17, 0.17, 0.36, (0, 0.15, -0.02), M.joint, (0, 0, 90))
+        wedge(m, (0, 0.1, 0.14), 0.52, 0.2, 0.9, G)                  # 腳掌
+        for i in range(3):  # 三趾爪足（C型為楔形腳）
+            tx = (i - 1) * 0.19
+            wedge(m, (tx, 0.09, 0.62), 0.16, 0.16, 0.42, O)
+            add_cyl(m, 0.005, 0.05, 0.24, (tx, 0.07, 0.92), M.joint, (100, 0, 0), verts=8)
+        add_box(m, (0.54, 0.05, 0.12), (0, 0.22, 0.3), A)
+        add_box(m, (0.46, 0.18, 0.22), (0, 0.09, -0.36), G)
+
+    def backpack(m, mat):
+        tapered(m, (0, 0, 0.02), 1.1, 0.9, 0.46, 1.04, 0.52, mat)    # 石墨主模組
+        wedge(m, (0, 0.1, -0.3), 0.78, 0.92, 0.15, G)
+        vents(m, (0, 0.4, -0.4), 0.56, 3, M.dark)
+        add_box(m, (0.6, 0.18, 0.16), (0, 0.7, -0.05), G)            # 肩掛介面座
+        add_sphere(m, 0.09, (0, 0.7, -0.17), A, name="BackpackLight")
+        thruster(m, (0, -0.62, -0.3), 1.7, G, A)                     # 中央大推進器
+        for side in (-1, 1):
+            # 雙飛彈莢艙：六聯發射管（C型為翼型背包，完全區隔）
+            tapered(m, (side * 0.68, 0.52, -0.22), 0.98, 0.46, 0.52, 0.4, 0.46, O)
+            add_box(m, (0.42, 0.86, 0.06), (side * 0.68, 0.52, -0.5), G)
+            for r in range(3):
+                for c in range(2):
+                    tx = side * 0.68 + (c - 0.5) * 0.2
+                    ty = 0.52 + (r - 1) * 0.28
+                    add_cyl(m, 0.075, 0.075, 0.1, (tx, ty, -0.54), M.dark, (90, 0, 0), verts=12)
+                    add_cyl(m, 0.045, 0.045, 0.05, (tx, ty, -0.58), A, (90, 0, 0), verts=12)
+            add_cyl(m, 0.19, 0.23, 1.05, (side * 0.38, 0.08, -0.38), S)  # 沙色燃料罐
+            add_torus(m, 0.2, 0.26, (side * 0.38, 0.42, -0.38), O)
+            thruster(m, (side * 0.38, -0.56, -0.38), 1.25, G, A)
 
     head(mounts["head"], pm["head"])
     torso(mounts["torso"], pm["torso"])
@@ -716,7 +940,7 @@ def export_one(builder, filename):
 
 if __name__ == "__main__":
     export_one(lambda M: build_robot(M, 0), "robot.glb")
-    export_one(lambda M: build_robot(M, 1), "robot_b.glb")
+    export_one(build_robot_b, "robot_b.glb")  # M18 新B型重裝突擊
     export_one(build_weapon_a, "weapon_a.glb")
     export_one(build_weapon_b, "weapon_b.glb")
     export_one(build_mech, "mech.glb")
