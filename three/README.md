@@ -1,11 +1,15 @@
-# Three.js 模型展示版
+# Three.js 主場景版（M16）
 
-與 Godot 主遊戲共用同一批 GLB（robot / robot_b / weapon_a / weapon_b），
-由 CI 在部署時複製到 `build/web/three/`，網址：
-https://a0976000766-hub.github.io/my-robot/three/
+網址：https://a0976000766-hub.github.io/my-robot/three/
+Godot 版保留於主站 https://a0976000766-hub.github.io/my-robot/
 
-功能：GLTFLoader 載入、七部位（頭/軀幹/左臂/右臂/左腿/右腿/背包）
-逐一 A/B 型混搭（依 Mount_* 節點組裝）、右手武器與第17肩掛替換、
-裝甲換色、OrbitControls 拖曳旋轉/雙指縮放/平移、自動旋轉、重設視角。
-Three.js 0.160 經 jsDelivr CDN 載入（免費）；模型為本專案原創資產。
-本頁為展示/裝備替換驗證，不含遊戲數值、存檔與多人（主遊戲在 Godot 版）。
+功能：
+- 工坊機庫 3D 場景（Three.js 程序化建模：等角底座、天車吊臂、全息投影柱、
+  維修台、焊接機械臂、貨櫃、堆高機、安全欄杆、藍圖螢幕、漂浮微塵）
+- A/B/C 七部位（頭/軀幹/左臂/右臂/左腿/右腿/背包）逐一混搭，依 Mount_* 組裝；
+  C 型為 Tripo 測試模型（免費非商用），以 base64 內嵌頁面解碼載入
+- 右手武器＋第17肩掛替換、裝甲換色、OrbitControls 旋轉/縮放/平移
+- 格子戰鬥：10x7 地形（森林防+10/山地防+20/水域不可通行）、點藍格移動、
+  攻擊射程1-4、飛彈齊射3-6、反擊、敵AI、HP條、對話框、傷害數字、勝負判定
+
+Three.js 0.160 經 jsDelivr CDN 載入（免費）。不含存檔/多人/付費。
