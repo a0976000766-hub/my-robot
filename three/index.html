@@ -39,7 +39,7 @@ button.on{background:#1d6fd1;border-color:#7cc4ff;font-weight:700}button:disable
 <div class="sub">點藍格移動・射程1-4・飛彈3-6・會反擊</div>
 </div>
 <div id="panelBody">
-<div class="sub">Three.js 3D 場景及渲染（M17）：工坊機庫＋格子戰鬥。拖曳旋轉・雙指/滾輪縮放。主角預設 C 型（Tripo 原模型，保留原貼圖造型；免費非商用）。</div>
+<div class="sub">Three.js 3D 場景及渲染（M19）：工坊機庫＋格子戰鬥。拖曳旋轉・雙指/滾輪縮放。主角預設 C 型（Tripo 原模型，保留原貼圖造型；免費非商用）。</div>
 <div class="row"><span class="lbl">視角</span>
 <button id="spin">自動旋轉</button><button id="reset">重設視角</button></div>
 <div id="workUI">
@@ -62,7 +62,8 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 const PARTS=[['head','頭部'],['torso','軀幹'],['arm_l','左臂'],['arm_r','右臂'],['leg_l','左腿'],['leg_r','右腿'],['backpack','背包']];
-const state={parts:Object.fromEntries(PARTS.map(p=>[p[0],'C'])),weapon:'none',shoulder:'none',color:'#ffffff',mode:'work'};
+const _t=(new URLSearchParams(location.search).get('type')||'C').toUpperCase();
+const state={parts:Object.fromEntries(PARTS.map(p=>[p[0],['A','B','C'].includes(_t)?_t:'C'])),weapon:'none',shoulder:'none',color:'#ffffff',mode:'work'};
 
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -470,8 +471,8 @@ document.getElementById('mBattle').onclick=()=>setMode('battle');
 (async()=>{
  try{
   const r=await Promise.allSettled([
-   load('models/robot.glb'),load('models/robot_b.glb'),loadB64(window.ROBOT_C_B64),
-   load('models/weapon_a.glb'),load('models/weapon_b.glb')]);
+   load('models/robot.glb?v=m19b'),load('models/robot_b.glb?v=m19b'),loadB64(window.ROBOT_C_B64),
+   load('models/weapon_a.glb?v=m19b'),load('models/weapon_b.glb?v=m19b')]);
   [src.A,src.B,src.C,weapons.weapon_a,weapons.weapon_b]=r.map(x=>x.status==='fulfilled'?x.value:null);
   if(!src.C&&src.A){PARTS.forEach(q=>state.parts[q[0]]='A');sync();status('C型載入失敗,已切換A型');}else if(!src.C)throw new Error('C型模型解碼失敗');
   rebuild();
